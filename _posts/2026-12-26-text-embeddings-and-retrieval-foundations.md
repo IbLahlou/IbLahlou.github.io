@@ -12,6 +12,7 @@ tags:
   - kv-cache
   - rag
 math: true
+pin: true
 mermaid: true
 image:
   path: /assets/img/panels/panel19@4x.webp
