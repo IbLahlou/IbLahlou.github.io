@@ -3,8 +3,8 @@ title: "From LLM to AI Agent Loops, Part 1: Reading a Model's Name"
 description: "Read a model name piece by piece, then meet the agents built on it: voice, visual, and the small models inside."
 date: 2026-12-27 12:00:00 +0000
 categories:
-  - Machine Learning
-  - Natural Language Processing
+  - GenAI
+  - LLM
 tags:
   - llm
   - mixture-of-experts
