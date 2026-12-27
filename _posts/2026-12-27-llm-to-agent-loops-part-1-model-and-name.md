@@ -20,9 +20,9 @@ image:
 
 `Qwen3-30B-A3B-Instruct-2507-abliterated-Q4_K_M.gguf`
 
-That is one file. Its name claims to say who made the model, how big it is, how it was trained, what someone changed afterwards and how its numbers are stored. It is an example, and suffixes are conventions, not proof: confirm them in the model cards of the original and of the edited version.
+Its name claims to say who made the model, how big it is, how it was trained, what was changed afterwards and how its numbers are stored. Suffixes are conventions, not proof, so check the model cards.
 
-Names were not always like this. In 2018 `bert-base-uncased` named its family, its size and that it ignores capital letters. Then training split into stages and words like `Instruct` appeared, while `7B` or `70B` began to decide whether you could run a model at all. In 2023 open weights spread, and people who had trained none of these models began to tune, merge, edit and compress them. Each left a mark. A name became a record of what was **done** to a model, by several hands.
+In 2018 `bert-base-uncased` needed little more. Then training split into stages and `Instruct` appeared, while `7B` or `70B` decided whether you could run a model at all. Since 2023, with open weights, people who trained none of these models tune, merge, edit and compress them. A name now records what was **done** to a model, by several hands.
 
 The [last post]({% post_url 2026-12-26-text-embeddings-and-retrieval-foundations %}) ended with a machine that finds the answer to *"How do I reset my password?"*. Before you ask a model to **do** it, read what you are trusting. We decode the name left to right, then give the model something to act with.
 
@@ -30,9 +30,7 @@ The [last post]({% post_url 2026-12-26-text-embeddings-and-retrieval-foundations
 
 ## 1. Family and Licence: `Qwen3`
 
-`Qwen3` is a family of large language models (LLMs). The family tells you the maker and, through its licence, your rights.
-
-Two questions are mixed here, what you are licensed to do and how you reach the model. One openly licensed model can also be sold as a hosted service.
+`Qwen3` is a family of large language models (LLMs): it tells you the maker and, through the licence, your rights. Licence and access are separate questions, since an openly licensed model can also be sold as a service.
 
 | Kind | You get | Example |
 | --- | --- | --- |
@@ -40,7 +38,7 @@ Two questions are mixed here, what you are licensed to do and how you reach the 
 | Open weights | the weights, under a standard or a custom licence | Qwen3 and `gpt-oss` (Apache 2.0), Llama 3.3 (custom) |
 | Commercial API (application programming interface) | answers, not weights | hosted models |
 
-The **weights** are the numbers learned in training. Having them lets you run and modify the model, not necessarily rebuild it. With an API you need no hardware, but your data leaves your machines and the model can change under you.
+**Weights**, the numbers learned in training, let you run and modify a model, not necessarily rebuild it. An API needs no hardware, but your data leaves your machines and the model can change under you.
 
 ---
 
@@ -53,25 +51,36 @@ A **token**, from the Old English *tācn*, a sign or symbol, is a unit the token
 ![A token wakes 8 experts out of 128](/assets/img/graphics/post_20/gray/experts_dark.webp){: .dark }
 ![A token wakes 8 experts out of 128](/assets/img/graphics/post_20/gray/experts_light.webp){: .light }
 
+For a token's vector $x$:
+
+$$
+s=W_g\,x,\qquad S=\mathrm{top}_8(s),\qquad y=\sum_{i\in S}\frac{e^{s_i}}{\sum_{j\in S}e^{s_j}}\,E_i(x)
+$$
+
+This is where both numbers of the name come from. About 29 of the 30.5 billion parameters sit in the experts. A token uses 8 of 128, so about 1.8 billion of them, plus the 1.5 billion every token uses: about 3 billion.
+
 The point to remember: MoE saves **computation**, not **memory**. The next token may need any expert, so all 30.5 billion numbers must be within reach. Parts can be kept in ordinary memory instead of the graphics processing unit (GPU), at the price of speed.
 
-Other size words: `7B` is 7 billion parameters. `8x7B` is 8 experts built on a 7B design, with a total below 56B because parts are shared. `128K` or `1M` is the context length in tokens. `Mini`, `Pro`, `Flash` or `Turbo` are the vendor's own labels: compare numbers, not adjectives.
+> **Combining for performance.** Quantization makes the experts fit, and MoE keeps each token cheap, so the two work well together. The router is tiny, $2048\times128$ numbers per layer, so keeping it at higher precision costs almost nothing. A LoRA on every expert is multiplied by 128: adapting the attention layers is the cheaper first try.
+{: .prompt-tip }
+
+Other size words: `8x7B` is 8 experts on a 7B design, under 56B in total because parts are shared. `128K` or `1M` is the context length. `Mini`, `Pro`, `Flash` or `Turbo` are vendor labels: compare numbers.
 
 ---
 
 ## 3. Training Stages: `Base`, `Instruct`, `Thinking`
 
-A model is often made in stages, not always all of them or in this order, and the name often says which was the last one. Each stage changes its **policy**: the probability it gives to each possible next token, and so to each possible answer.
+A model is often made in stages, and the name often says which was the last. Each changes its **policy**: the probability it gives to each possible next token.
 
-1. **Pretraining.** It learns to predict the next token of a huge pile of text. The result, often called `Base`, continues documents. Ask it our question and it may answer, or continue with another question from a forum.
+1. **Pretraining.** Predict the next token of a huge pile of text. The result, `Base`, continues documents rather than answering.
 2. **Supervised fine-tuning (SFT).** It learns from example conversations to follow requests.
-3. **Preference training.** Judges, people or another model, say which of two answers is better. Reinforcement Learning from Human Feedback (**RLHF**) turns those votes into a score and trains toward it; Direct Preference Optimization (**DPO**) learns from the pairs directly.
+3. **Preference training.** Judges say which of two answers is better. Reinforcement Learning from Human Feedback (**RLHF**) turns the votes into a score; Direct Preference Optimization (**DPO**) learns from the pairs directly.
 4. **Reinforcement learning with verifiable rewards (RLVR).** A program checks the result, such as a passing test, and what works is reinforced.
 
 ![Preference training moves probability toward the preferred answers](/assets/img/graphics/post_20/gray/pol_pref_dark.webp){: .dark }
 ![Preference training moves probability toward the preferred answers](/assets/img/graphics/post_20/gray/pol_pref_light.webp){: .light }
 
-The figure sorts answers to our question into five kinds, from off topic to flattering and wrong, and shows one stage on invented numbers: outlines before, filled bars after. Why the bars move that way is the whole subject of **part 2**.
+Invented numbers for one stage: outlines before, filled bars after. Why the bars move is **part 2**.
 
 | In the name | What it tells you |
 | --- | --- |
@@ -92,7 +101,7 @@ The figure sorts answers to our question into five kinds, from off topic to flat
 
 The graphs in this section are computed on toy data.
 
-These words are usually added by a third party, after release. An edited model is a **different model**, with a different author to trust. In our filename the edit is `abliterated`, one of several.
+Third parties usually add these after release. An edited model is a **different model**, with a different author to trust.
 
 | In the name | What was done | Training? | File size | Main risk |
 | --- | --- | --- | --- | --- |
@@ -105,7 +114,23 @@ These words are usually added by a third party, after release. An edited model i
 | `heretic` | abliteration with an automatic search | no, only trials | same | trusts its two scores |
 | `uncensored` | an informal word for several methods | depends | depends | read the model card |
 
-For LoRA, with $W$ a weight matrix and $BA$ the product of two thin matrices, the edited weights are $W'=W+BA$.
+### LoRA and merge
+
+**LoRA** keeps a weight matrix $W$ frozen and trains only two thin matrices beside it. Their product can express a change of rank $r$ at most, with $2dr$ numbers in place of $d^2$: for $d=2048$ and $r=16$, 1.6%.
+
+![Change missed and adapter size as the LoRA rank grows](/assets/img/graphics/post_20/gray/lora_dark.webp){: .dark }
+![Change missed and adapter size as the LoRA rank grows](/assets/img/graphics/post_20/gray/lora_light.webp){: .light }
+
+The curve assumes the change you need lies in a few directions, likelier for tone or format than for new knowledge. Afterwards $BA$ can be added into $W$, at no cost in speed.
+
+**QLoRA** does this over a quantized base: see section 5.
+
+**Merge** averages the weights of two models with the same architecture, usually two fine-tunes of one base:
+
+![Error on each model's task as the mixing share changes](/assets/img/graphics/post_20/gray/merge_dark.webp){: .dark }
+![Error on each model's task as the mixing share changes](/assets/img/graphics/post_20/gray/merge_light.webp){: .light }
+
+A merge has no training step to repair it, so test both tasks.
 
 ### Abliteration
 
@@ -124,7 +149,7 @@ The edit is not free, and for an assistant that can act on accounts it is the wr
 
 ### Distillation
 
-A large **teacher** gives, for each input, a whole distribution over next tokens, and a smaller **student** is trained to match it. This says more than the single right token: *Reset* is almost as good as *Forgot*, and *banana* is not.
+A large **teacher** gives a whole distribution over next tokens, and a smaller **student** learns to match it: *Reset* is almost as good as *Forgot*, *banana* is not.
 
 With scores $z_i$ and a **temperature** $T$:
 
@@ -135,7 +160,7 @@ $$
 ![The student's distribution moves toward the teacher's over training steps](/assets/img/graphics/post_20/gray/distill_dark.webp){: .dark }
 ![The student's distribution moves toward the teacher's over training steps](/assets/img/graphics/post_20/gray/distill_light.webp){: .light }
 
-This is the [classic method](https://arxiv.org/abs/1503.02531). With language models the word often means something simpler: fine-tune the student on text the teacher wrote. The R1-Distill models are Qwen and Llama models [fine-tuned on 800,000 samples](https://huggingface.co/deepseek-ai/DeepSeek-R1) curated with DeepSeek-R1.
+For language models the word often means something simpler than this [classic method](https://arxiv.org/abs/1503.02531): fine-tune the student on the teacher's text. The R1-Distill models are Qwen and Llama models [fine-tuned on 800,000 samples](https://huggingface.co/deepseek-ai/DeepSeek-R1) curated with DeepSeek-R1.
 
 ### Pruning
 
@@ -157,9 +182,7 @@ What your choice of cut means:
 - **60 to 80%:** plan a retraining run, and data for it. Check rare cases, which often degrade before the average does.
 - **Beyond 80%:** a smaller model trained or distilled for the job is usually the better choice.
 
-The borders belong to this toy model. On yours, draw the same curve with your own test set.
-
-Zeros scattered inside a matrix do not shrink it unless the file format and the runtime skip them. **Structured** pruning removes whole layers, attention heads or hidden dimensions, which gives a truly [smaller model](https://arxiv.org/abs/2310.06694).
+These borders belong to the toy. **Structured** pruning removes whole layers, attention heads or dimensions, giving a truly [smaller model](https://arxiv.org/abs/2310.06694).
 
 ### Heretic
 
@@ -182,7 +205,7 @@ What your choice of $\alpha$ means:
 
 ### Uncensored
 
-This one is not a method but a claim about the result. One [well known recipe](https://erichartford.com/uncensored-models) works on the training data instead of the hidden vectors: take an instruction dataset $\mathcal D$, filter out the refusals, and fine-tune the base model on what is left.
+A claim about the result, not a method. One [well known recipe](https://erichartford.com/uncensored-models) filters the refusals out of an instruction dataset $\mathcal D$ and fine-tunes the base model on the rest:
 
 $$
 \mathcal D'=\{(x,y)\in\mathcal D : y \text{ is not a refusal}\}
@@ -191,19 +214,15 @@ $$
 ![Refusal rate as more refusal examples are filtered from the training data](/assets/img/graphics/post_20/gray/uncens_dark.webp){: .dark }
 ![Refusal rate as more refusal examples are filtered from the training data](/assets/img/graphics/post_20/gray/uncens_light.webp){: .light }
 
-What filtering more means depends on where your requests fall. For a password assistant they are mostly harmless, so you gain little, and a request to open someone else's account sits where the model's answer can flip.
-
-Removing refusals from the data removes the useful ones too. A model tagged `uncensored` may come from this, from abliteration or from something else. Only its model card can say.
+For a password assistant, requests are mostly harmless, so you gain little, while a request to open someone else's account is where the answer can flip. Only the model card says how an `uncensored` model was made.
 
 ---
 
 ## 5. Quantization and File Format: `Q4_K_M.gguf`
 
-`gguf` is the file format of [llama.cpp](https://github.com/ggml-org/llama.cpp). `Q4_K_M` is one of its recipes for storing each weight in about 4 to 5 bits instead of 16. This is **quantization**, from the Latin *quantus*, how much: a continuous value is allowed only a fixed number of amounts.
+`gguf` is the file format of [llama.cpp](https://github.com/ggml-org/llama.cpp), and `Q4_K_M` one of its recipes, about 4 to 5 bits per weight instead of 16. This is **quantization**: each value gets one of a fixed number of amounts.
 
 ### Number types, quantization methods, file formats and runtimes
-
-These words name four different things.
 
 | Kind | Name | What it is |
 | --- | --- | --- |
@@ -218,14 +237,56 @@ These words name four different things.
 | **File format** | `gguf`, `safetensors`, `ONNX` | how a model is written to disk (`ONNX` also stores the computation graph) |
 | **Runtime** | llama.cpp, `MLX`, ExLlamaV3 (`EXL3`) | the program that runs them, sometimes with its own format |
 
+### How a number is quantized
+
+No trick: divide by a scale, round, keep the integer. Four weights, 4-bit integers from $-7$ to $7$:
+
+$$
+s=\frac{0.47}{7}=0.0671,\qquad
+[\,0.31,\,-0.12,\,0.05,\,-0.47\,]
+\;\xrightarrow{\ \mathrm{round}(w/s)\ }\;
+[\,5,\,-2,\,1,\,-7\,]
+\;\xrightarrow{\ \times s\ }\;
+[\,0.336,\,-0.134,\,0.067,\,-0.470\,]
+$$
+
+Stored: the integers and one scale per block. Levels need not be even. Weights crowd around zero, so **NF4** (4-bit NormalFloat) puts more levels there:
+
+![Sixteen evenly spaced levels against the NF4 levels on bell-shaped weights](/assets/img/graphics/post_20/gray/nf4_dark.webp){: .dark }
+![Sixteen evenly spaced levels against the NF4 levels on bell-shaped weights](/assets/img/graphics/post_20/gray/nf4_light.webp){: .light }
+
+### What can be quantized
+
+| What | When it exists | Effect of fewer bits |
+| --- | --- | --- |
+| **Weights** | always | smaller file, less memory |
+| **KV cache** | grows with the conversation | longer context on the same card |
+| **Activations** | while a token is computed | less bandwidth and faster kernels, needs calibration data to choose the scales |
+| **The scales** | one per block of weights | a few tenths of a bit saved per weight, called *double quantization* |
+
+![Memory for weights and KV cache of a 30B model at 16, 8 and 4 bits](/assets/img/graphics/post_20/gray/qmem_dark.webp){: .dark }
+![Memory for weights and KV cache of a 30B model at 16, 8 and 4 bits](/assets/img/graphics/post_20/gray/qmem_light.webp){: .light }
+
+These are pure bit counts. Real files are larger, because some layers keep more bits.
+
+### QLoRA: training on a quantized base
+
+[QLoRA](https://arxiv.org/abs/2305.14314) stores the frozen base in NF4 and trains only the adapter:
+
+$$
+y=\big(\underbrace{\mathrm{dequantize}(W_{\mathrm{NF4}})}_{\text{frozen, rebuilt in 16 bits to compute}}+\underbrace{BA}_{\text{trained, 16 bits}}\big)\,x
+$$
+
+The 4 bits are for **storage**: each block returns to 16 bits to be multiplied, and only $A$ and $B$ learn. The base of a 30B model then needs about 14 GiB instead of 57.
+
 ### How outliers affect quantization
 
-Quantization snaps each weight to the nearest mark of a ruler. Call $\Delta$ the spacing between marks. The error of a value inside the ruler's range is at most $\Delta/2$. The trouble is the **outlier**: one large value stretches the ruler for everyone.
+With marks spaced by $\Delta$, a value inside the range is off by at most $\Delta/2$. One **outlier** stretches the ruler for everyone:
 
 ![One outlier stretches the whole ruler](/assets/img/graphics/post_20/gray/ruler_dark.webp){: .dark }
 ![One outlier stretches the whole ruler](/assets/img/graphics/post_20/gray/ruler_light.webp){: .light }
 
-So a quantized model can stay fluent and still lose on arithmetic, code or a rarer language. Test it on **your** task.
+A quantized model can stay fluent and still lose on arithmetic, code or a rarer language. Test **your** task.
 
 ### Memory needed: weights and KV cache
 
@@ -242,7 +303,7 @@ That is 0.75 GiB for 8,192 tokens and 24 GiB for the full 262,144. A 24 GiB card
 
 ### Speculative decoding
 
-`draft` or `EAGLE` (Extrapolation Algorithm for Greater Language-model Efficiency) point to **speculative decoding**. `MTP` (multi-token prediction) can serve it too. The idea: a small predictor proposes several tokens and the large model checks them in one pass. Predictable text, such as code, gains the most.
+`draft` or `EAGLE` (Extrapolation Algorithm for Greater Language-model Efficiency) point to **speculative decoding**, which `MTP` (multi-token prediction) can also serve: a small predictor proposes several tokens and the large model checks them in one pass.
 
 ---
 
@@ -257,7 +318,7 @@ That is 0.75 GiB for 8,192 tokens and 24 GiB for the full 262,144. A 24 GiB card
 | `abliterated` | says it was edited to refuse less | should this have access to accounts? |
 | `Q4_K_M.gguf` | about 4 to 5 bits, for llama.cpp | does it still pass my task? |
 
-For our password assistant: the instruct model, not abliterated, in the smallest version that passes your own test set at an acceptable speed, with room left for the cache. Accounts are protected by permissions and checks in your code, not by the missing word `abliterated`.
+For our password assistant: the instruct model, not abliterated, in the smallest version that passes your tests. Permissions and checks in your code protect accounts, not the missing word.
 
 ---
 
@@ -265,14 +326,12 @@ For our password assistant: the instruct model, not abliterated, in the smallest
 
 You can now read one name. The tree shows where many of them come from.
 
-Some models have known parents, and there are three ways to inherit. A model can **continue** another one, by further training from its weights. It can **reuse the idea of the architecture** and learn everything again from scratch. Or it can be **distilled**, learning to imitate a teacher.
+A model can **continue** another, by training further from its weights, **reuse its architecture** and learn again from scratch, or be **distilled** from it.
 
 ![Family tree of models: versions, reused architecture and distillation](/assets/img/graphics/post_20/gray/tree_dark.webp){: .dark }
 ![Family tree of models: versions, reused architecture and distillation](/assets/img/graphics/post_20/gray/tree_light.webp){: .light }
 
-Click the tree to enlarge it. Names and dates come mostly from Wikipedia's [list of large language models](https://en.wikipedia.org/wiki/List_of_large_language_models), with the older BERT family added. That family carries Google's icon because BERT is Google's, but RoBERTa comes from Meta and DeBERTa from Microsoft. It is a selection, not the whole forest. An arrow is drawn only where a source states the link: the model's [paper](https://arxiv.org/abs/2501.12948), its model card or release note, and Wikipedia for ChatGPT. The dashed arrows from the Transformer are the exception: they rest on general knowledge of these models. The faint line under each maker is just its timeline: two neighbours on it are **not** known to descend from each other.
-
-In date order:
+Click to enlarge. Names and dates come mostly from Wikipedia's [list of large language models](https://en.wikipedia.org/wiki/List_of_large_language_models), and it is a selection. Arrows are drawn where a [paper](https://arxiv.org/abs/2501.12948), model card, release note or, for ChatGPT, Wikipedia states the link; the dashed Transformer arrows rest on general knowledge. A maker's faint line is a timeline, **not** descent.
 
 - **2017, [Transformer](https://arxiv.org/abs/1706.03762).** Attention replaces recurrence, and almost everything below builds on it.
 - **2018, GPT and [BERT](https://arxiv.org/abs/1810.04805).** GPT (generative pre-trained transformer) predicts the next word. BERT (Bidirectional Encoder Representations from Transformers) fills in hidden words, reading both sides.
@@ -291,25 +350,25 @@ In date order:
 
 **Agent** comes from the Latin *agens*, the one who drives or does, from *agere*, to set in motion. The word was in English long before computers: an agent acts **for** someone.
 
-So an agent is not a bigger model. It is a model placed in a loop:
+An agent is not a bigger model but a model in a loop:
 
 1. **Read** the situation: the request, and what happened so far.
 2. **Choose** an action: answer, or call a tool such as `send_reset_link(email)`.
 3. **Run** it, outside the model.
 4. **Look** at the result, and start again until the task is done.
 
-In practice the model writes text or a structured tool call, and your code checks and runs that call. In the words of section 3, its policy now covers actions, not only words.
+The model writes text or a structured tool call; your code checks and runs it.
 
 ### Workflows and agents
 
-Not everything with a model and tools needs to decide for itself. Anthropic's [Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents) separates two designs:
+Anthropic's [Building Effective Agents](https://www.anthropic.com/engineering/building-effective-agents) separates two designs:
 
 | Design | Who decides the next step | Good for | Password example |
 | --- | --- | --- | --- |
 | **Workflow** | your code, on a fixed path | known steps, predictable cost | check the email, send the link, confirm |
 | **Agent** | the model, as it goes | open problems | *"I cannot log in and I do not know why"* |
 
-Their advice is to start with the simplest design that works, and add autonomy only when it measurably helps. As a data scientist you know this rule: do not fit a deep network where a linear model does the job.
+Start with the simplest design that works: no deep network where a linear model does the job.
 
 ### Types of agents
 
@@ -322,24 +381,24 @@ The loop is the same. What changes is how the situation comes in and how the act
 | **Visual** (computer use) | screenshots | mouse clicks and keystrokes | finding the right button, and recovering from a wrong click |
 | **Coding** | a repository, test results | editing files, running commands | knowing when it is really done |
 
-These kinds overlap: a coding agent can take voice input and also click in a window. What it reads, what it may do and who decides the next step are three separate design choices.
+The kinds overlap: a coding agent can also take voice and click in a window.
 
 ### Voice agents
 
-People answer each other very fast: the typical gap between two turns of a conversation is around [200 milliseconds](https://www.pnas.org/doi/10.1073/pnas.0903616106). A voice agent is judged against that. There are two ways to build one.
+People take turns with a gap of about [200 milliseconds](https://www.pnas.org/doi/10.1073/pnas.0903616106), and a voice agent is judged against that.
 
 - **Cascade:** speech-to-text (STT) writes down what you said, an LLM answers in text, and text-to-speech (TTS) reads it out. A voice activity detector (VAD) guesses when you stopped talking.
 - **Speech-to-speech:** one model takes audio in and gives audio out.
 
-The cascade is like a relay race: each runner adds delay. If transcription takes 300 ms, the model 500 ms and the voice 200 ms, you wait a full second (illustrative numbers), so real systems **stream**, starting each stage before the previous one has finished. Speech-to-speech can be quicker and keeps tone of voice, which a transcript loses. The cascade is easier to debug, because you can read what each stage produced. [Deepgram](https://deepgram.com/learn/speech-to-speech-vs-cascade-voice-agent-architecture), a company that sells speech models, calls the cascade the usual production choice.
+In a cascade delays add up: 300 ms, 500 ms and 200 ms make a full second (illustrative), so real systems **stream**, starting each stage before the last has finished. Speech-to-speech can be quicker and keeps tone of voice; the cascade is easier to debug, and [Deepgram](https://deepgram.com/learn/speech-to-speech-vs-cascade-voice-agent-architecture), which sells speech models, calls it the usual production choice.
 
 ### Visual agents
 
-A visual agent gets a picture of a screen and must say where to click. Inside is a **vision-language model (VLM)**: it turns the image into numbers the language part can use, often starting from small patches, next to the words of your request. It helps when a system has no programming interface at all, only a window. It is also fragile: a moved button or a popup changes everything. Benchmarks such as [OSWorld](https://arxiv.org/abs/2404.07972) measure it on real desktop tasks. If an interface exists, call it instead of clicking.
+A visual agent reads a screenshot with a **vision-language model (VLM)** and says where to click. It helps when a system has only a window, but a moved button or a popup can break it. [OSWorld](https://arxiv.org/abs/2404.07972) measures it on real desktop tasks. If a programming interface exists, call it.
 
 ### Coding agents
 
-A coding agent is the clearest case of a loop with a check: it edits a file, runs the tests, reads the error and tries again. The test result is feedback the agent reads while it works. It trains nothing, unlike the check of section 3. Beware: an agent that can edit the tests can make them pass without fixing anything.
+A coding agent is the clearest loop with a check: edit, run the tests, read the error, try again. The result is feedback, not training, and an agent that can edit the tests can pass them without fixing anything.
 
 ---
 
@@ -358,17 +417,15 @@ Lists of *"types of LLMs for agents"* circulate widely. The letters mix three di
 | **LCM** | [large concept model](https://arxiv.org/abs/2412.08821) | predicts the next **sentence**, as a vector, instead of the next token. Research from Meta |
 | **LCM** | [latent consistency model](https://arxiv.org/abs/2310.04378) | generates **images** in very few steps. A different thing with the same letters |
 
-So an agent *can* be built with an LCM, but ask which one. The second draws pictures, which can be a tool of an agent. The first is a research direction, not something you would ship today.
+So ask which LCM: the second draws pictures and can be a tool, the first is research.
 
 ### Small language models
 
-One agent does not need one model. Most of its calls are narrow and repetitive: classify the request, pick a tool, extract an email address. Researchers at NVIDIA argue in a [position paper](https://arxiv.org/abs/2506.02153) that small models are good enough for most of these calls and much cheaper, with a large model kept for the hard ones. It is an argument, not a measurement on your task.
-
-LinkedIn's engineering teams describe something close: train a large teacher model, then [distill it into small ones](https://venturebeat.com/infrastructure/why-linkedin-says-prompting-was-a-non-starter-and-small-models-was-the) that are fast enough for production.
+Most calls inside an agent are narrow: classify, pick a tool, extract an email address. A [position paper](https://arxiv.org/abs/2506.02153) from NVIDIA argues that small models suffice for most of them, and LinkedIn describes [distilling a large teacher into small ones](https://venturebeat.com/infrastructure/why-linkedin-says-prompting-was-a-non-starter-and-small-models-was-the) for production.
 
 ### Evaluating a small model
 
-Do not choose it by its size or its leaderboard. Keep a set of real requests aside and measure what the system needs: did it pick the right tool, were the arguments valid, was the task finished? Count latency and cost **including** the retries and the calls passed up to the large model. Frequent escalation can erase the savings. Compare the small model, the large one and the routed system on the same held-out requests, and record task success, unauthorized actions, the slowest 5% of response times, and the cost per successful task, retries and escalations included.
+Not by size or leaderboard. On real requests kept aside, compare the small model, the large one and the routed system: task success, valid tool arguments, unauthorized actions, the slowest 5% of response times, and cost per successful task, retries and escalations included.
 
 ### Example design: a password assistant
 
@@ -380,11 +437,9 @@ flowchart LR
     L --> H["Human, if unsure or risky"]
 ```
 
-The easy and frequent case goes through cheap fixed code. The model that reasons is kept for the cases that need it.
+Frequent cases take cheap fixed code; the reasoning model gets the rest.
 
 ### Checks before building an agent
-
-Questions a data scientist should ask, the same as for any system in production:
 
 - **What is the baseline?** Would a form and two rules solve it?
 - **How do errors add up?** If each step succeeds 95% of the time and steps fail independently, ten steps succeed $0.95^{10}\approx 60\%$ of the time.
