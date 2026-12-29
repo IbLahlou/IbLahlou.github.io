@@ -10,6 +10,7 @@ tags:
   - mixture-of-experts
   - post-training
   - quantization
+audio: /assets/audio/llm-to-agent-loops-part-1.mp3
 math: true
 pin: true
 mermaid: true
