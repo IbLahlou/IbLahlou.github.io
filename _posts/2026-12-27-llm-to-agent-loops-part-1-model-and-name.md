@@ -61,12 +61,37 @@ A **token** is the unit a model reads and writes: a word, part of a word, or a p
 
 ### One token through one layer
 
-Take the token *password* from our question. In one layer it is a vector $x$ of 2048 numbers.
+A **dense** model sends every token through one large feed-forward network. A mixture of experts splits that network into many smaller ones and runs only a few per token, so the model can hold many more weights than it computes with.
 
-![The token password goes to the router, 8 of 128 experts light up, and their weighted outputs are added](/assets/img/graphics/post_20/gray/experts_dark.webp){: .dark }
-![The token password goes to the router, 8 of 128 experts light up, and their weighted outputs are added](/assets/img/graphics/post_20/gray/experts_light.webp){: .light }
+#### Which expert responds
 
-The shares in the figure are illustrative.
+The [OLMoE paper](https://arxiv.org/abs/2409.02060) measured this on an open model with 64 experts per layer and 8 run per token. In its 7th layer, some experts take most of the occurrences of particular words:
+
+![Three experts of OLMoE, with the input words that go to each and the words it helps predict](/assets/img/graphics/post_20/gray/experts_dark.webp){: .dark }
+![Three experts of OLMoE, with the input words that go to each and the words it helps predict](/assets/img/graphics/post_20/gray/experts_light.webp){: .light }
+
+Not every expert is this easy to read, and the specialisation is by **vocabulary** more than by subject. The [Mixtral paper](https://arxiv.org/abs/2401.04088) found no obvious pattern by topic.
+
+#### What is computed
+
+The same model reads two sentences. It has 6 experts and keeps 2. The expert names and numbers are made up; the steps follow [Mixtral's code](https://github.com/huggingface/transformers/blob/v4.51.3/src/transformers/models/mixtral/modeling_mixtral.py).
+
+![Two sentences go through the same router, and a different pair of the six experts runs for each](/assets/img/graphics/post_20/gray/moe_example_dark.webp){: .dark }
+![Two sentences go through the same router, and a different pair of the six experts runs for each](/assets/img/graphics/post_20/gray/moe_example_light.webp){: .light }
+
+The layer, as one formula:
+
+$$
+y=\sum_{i\in T}\frac{p_i}{\sum_{j\in T}p_j}\;D_i\Big(\mathrm{SiLU}(G_i\,x)\odot(U_i\,x)\Big),\qquad p=\mathrm{softmax}(W_g\,x),\quad T=\mathrm{top}_k(p)
+$$
+
+And from the last layer to the next token $v$:
+
+$$
+P(v)=\mathrm{softmax}_v\Big(M\;\mathrm{RMSNorm}(r+y)\Big),\qquad x=\mathrm{RMSNorm}(r)
+$$
+
+$r$ is the token's vector when it reaches the block, and $\mathrm{RMSNorm}$ rescales a vector to a standard size. $W_g$ is the router, $p_i$ the score of expert $i$, and $T$ the set of the $k$ best. $G_i$, $U_i$ and $D_i$ are the three matrices of expert $i$, $\mathrm{SiLU}$ is a non-linear function and $\odot$ multiplies number by number. $M$ has one row per token of the vocabulary. Qwen3-30B-A3B has 128 experts and $k=8$. The output **jumps** when one expert replaces another in $T$.
 
 <details markdown="1">
 <summary>Formula</summary>
@@ -95,10 +120,11 @@ $W_g$ is the router, $\mathrm{SiLU}$ a non-linear function, and $\odot$ multipli
 
 About 1.5 billion weights are used by every token. The rest is in the experts, and only 8 of 128 run in each layer. So 30.5 billion weights are loaded (`30B`) and 3.3 billion are used per token (`A3B`, rounded), as [Qwen's page](https://huggingface.co/Qwen/Qwen3-30B-A3B) says.
 
+
 <details markdown="1">
 <summary>Formula</summary>
 
-An expert has $3dm$ weights. Call $P_0$ the weights every token goes through: attention, routers, normalisation and the two tables that turn tokens into vectors and back. Then:
+Call $d$ the length of a token vector, $m$ the width inside an expert, $n$ the experts per layer, $k$ the experts picked and $L$ the number of layers. An expert has $3dm$ weights. Call $P_0$ the weights every token goes through: attention, routers, normalisation and the two tables that turn tokens into vectors and back. Then:
 
 $$
 N_{\text{all}}=P_0+3dm\,n\,L,\qquad N_{\text{used}}=P_0+3dm\,k\,L
@@ -175,6 +201,13 @@ These words are usually added by someone other than the maker. The edited model 
 ### LoRA and merge
 
 **LoRA** does not change the model's weights $W$. It trains two much smaller matrices, $B$ and $A$, and adds their product to $W$. These added weights are called the **adapter**. Their width $r$ is the **rank**: a larger $r$ can express a bigger change. The adapter has $2dr$ weights against $d^2$ in $W$, a ratio of $2r/d$: 1.6% for $d=2048$, $r=16$.
+
+$\Delta W$ is the change the weights need. Each number is a push on one word after one sentence. The figure tries two lessons on a tiny 4 by 4 matrix:
+
+![LoRA at rank 1 learns a polite manner completely but only one of four capitals](/assets/img/graphics/post_20/gray/lora_steps_dark.webp){: .dark }
+![LoRA at rank 1 learns a polite manner completely but only one of four capitals](/assets/img/graphics/post_20/gray/lora_steps_light.webp){: .light }
+
+"Be polite" is **one rule**: the same words go up and down whatever the request, so rank 1 is exact with half the numbers. The capitals are **four separate facts**: rank 1 keeps France → Paris and learns nothing about the others, and the rank that learns all four trains twice as many numbers as the matrix holds. You do not know beforehand how your lesson splits, so compare the trained model on your task. The curve below shows the trade-off between the two:
 
 ![Change missed and adapter size as the LoRA rank grows](/assets/img/graphics/post_20/gray/lora_dark.webp){: .dark }
 ![Change missed and adapter size as the LoRA rank grows](/assets/img/graphics/post_20/gray/lora_light.webp){: .light }
@@ -326,21 +359,10 @@ A password assistant gets mostly harmless requests, so you gain little. But the 
 
 To quantize, divide by a scale, round to a whole number and store that number. To use it, multiply by the scale again. 
 
-<details markdown="1">
-<summary>Example with four weights</summary>
+The figure follows four weights through every step, and then the same four with one very large weight among them:
 
-$$
-s=\frac{0.47}{7}=0.0671,\qquad
-[\,0.31,\,-0.12,\,0.05,\,-0.47\,]
-\;\xrightarrow{\ \mathrm{round}(w/s)\ }\;
-[\,5,\,-2,\,1,\,-7\,]
-\;\xrightarrow{\ \times s\ }\;
-[\,0.336,\,-0.134,\,0.067,\,-0.470\,]
-$$
-
-These are four weights turned into 4-bit whole numbers from $-7$ to $7$. The scale $s$ is chosen so that the largest weight, 0.47, becomes 7.
-
-</details>
+![Four weights quantized to 4-bit whole numbers and rebuilt, without and with an outlier: scale, rounding, stored bits and error](/assets/img/graphics/post_20/gray/quant_steps_dark.webp){: .dark }
+![Four weights quantized to 4-bit whole numbers and rebuilt, without and with an outlier: scale, rounding, stored bits and error](/assets/img/graphics/post_20/gray/quant_steps_light.webp){: .light }
 
 The model stores the whole numbers, and one scale for each small group of weights. The allowed values do not have to be evenly spaced. Most weights are close to zero, so **NF4** (4-bit NormalFloat) puts more of its 16 values there:
 
@@ -378,10 +400,7 @@ The 4 bits are only for **storage**. Before a computation, the weights are turne
 
 ### How outliers affect quantization
 
-If two allowed values are $\Delta$ apart, rounding changes a weight by at most $\Delta/2$. One very large weight, an **outlier**, forces a larger $\Delta$ on all the others:
-
-![One outlier stretches the whole ruler](/assets/img/graphics/post_20/gray/ruler_dark.webp){: .dark }
-![One outlier stretches the whole ruler](/assets/img/graphics/post_20/gray/ruler_light.webp){: .light }
+If two allowed values are $\Delta$ apart, rounding changes a weight by at most $\Delta/2$. One very large weight, an **outlier**, forces a larger $\Delta$ on all the others. In the figure above, one weight of 4.00 raises the step from 0.067 to 0.571, and two of the other three weights become zero.
 
 A quantized model can still write well and get worse at arithmetic, code or less common languages. Test it on your task.
 
