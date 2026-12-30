@@ -79,10 +79,9 @@
 
   // Once started, the player stays centred under the text while you scroll away from it
   const slot = box.parentElement;
-  const follow = box.querySelector('.listen-follow');
   const place = () => {
     const r = slot.getBoundingClientRect();
-    const float = r.bottom < 0;
+    const float = r.bottom < 0 && (!audio.paused || audio.currentTime > 0);
     if (float && !box.classList.contains('floating')) slot.style.minHeight = `${slot.offsetHeight}px`;
     box.classList.toggle('floating', float);
     box.style.left = float ? `${r.left}px` : '';
@@ -99,11 +98,55 @@
     place();
   });
 
-  // Follow: bring what is being talked about to the middle of the screen, until you scroll yourself
-  const setFollow = (on) => follow.setAttribute('aria-pressed', String(on));
+  // Following: bring what is being talked about to the middle of the screen. Your own scroll pauses it; it
+  // comes back at the next thing talked about, once you have left the page alone for a few seconds
+  let following = true;
+  let touched = 0;
+  const setFollow = (on) => { following = on; if (!on) touched = performance.now(); };
   let target = '';
   let marked = [];
+  // The pointer: a lit region on a figure, or a highlighted phrase in the text
+  let pointer = null;   // { img, spot, area }
+  const aim = () => {
+    if (!pointer) return;
+    const { img, spot, area: [x, y, w, h] } = pointer;
+    Object.assign(spot.style, { left: `${img.offsetLeft}px`, top: `${img.offsetTop}px`,
+      width: `${img.offsetWidth}px`, height: `${img.offsetHeight}px` });
+    Object.assign(spot.firstChild.style, { left: `${x}%`, top: `${y}%`, width: `${w}%`, height: `${h}%` });
+  };
+  addEventListener('resize', aim);
+  const point = (img, area) => {
+    const spot = document.createElement('span');
+    spot.className = 'listen-spot';
+    spot.appendChild(document.createElement('span'));
+    img.parentElement.style.position = 'relative';
+    img.parentElement.appendChild(spot);
+    pointer = { img, spot, area };
+    aim();
+    if (!img.complete) img.addEventListener('load', aim, { once: true });
+  };
+  // the range of an exact phrase, even when it runs across bold or italic words
+  const find = (phrase) => {
+    for (const el of document.querySelectorAll('article .content :is(p, li, td, h2, h3, h4)')) {
+      let from = el.textContent.indexOf(phrase);
+      if (from < 0 || !el.getClientRects().length) continue;
+      const range = document.createRange();
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let left = phrase.length;
+      let started = false;
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (!started && from < node.length) { range.setStart(node, from); started = true; left += from; }
+        if (started) {
+          if (left <= node.length) { range.setEnd(node, left); return { el, range }; }
+          left -= node.length;
+        } else from -= node.length;
+      }
+    }
+    return null;
+  };
   const mark = (el) => {
+    if (pointer) { pointer.spot.remove(); pointer = null; }
+    if (window.CSS && CSS.highlights) CSS.highlights.delete('listen');
     marked.forEach((m) => m.classList.remove('listen-mark'));
     marked = el ? [el] : [];
     // a heading takes the text directly under it along, when there is some
@@ -117,23 +160,38 @@
     const line = data.lines.filter((l) => l.show && l.start <= audio.currentTime + 0.05).pop();
     if (!line || (!force && line.show === target)) return;
     target = line.show;
-    // "#id" is looked up by id (an id may start with a digit); otherwise take the copy visible in this theme
-    const el = target[0] === '#' ? document.getElementById(target.slice(1))
-      : [...document.querySelectorAll(`article .content ${target}`)].find((e) => e.getClientRects().length);
+    if (performance.now() - touched > 4000) following = true;
+    // Three kinds of target: "~a phrase" in the text, "#id" (an id may start with a digit), or a selector,
+    // which takes the copy visible in this theme and may end in " @@ x y w h", a region of that figure in percent
+    let el = null;
+    let phrase = null;
+    let area = null;
+    if (target[0] === '~') {
+      phrase = find(target.slice(1));
+      if (phrase) el = phrase.el;
+    } else if (target[0] === '#') {
+      el = document.getElementById(target.slice(1));
+    } else {
+      const [selector, region] = target.split(' @@ ');
+      area = region && region.split(' ').map(Number);
+      el = [...document.querySelectorAll(`article .content ${selector}`)].find((e) => e.getClientRects().length);
+    }
     if (!el) return;
-    mark(el);
-    if (follow.getAttribute('aria-pressed') !== 'true') return;
+    if (phrase && window.Highlight && CSS.highlights) {
+      mark(null);
+      CSS.highlights.set('listen', new Highlight(phrase.range));
+    } else mark(el);
+    if (area) point(el, area);
+    if (!following) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     // centre it in the space above the player; headings and tall figures go just under the top bar
     const free = innerHeight - (box.classList.contains('floating') ? box.offsetHeight + 16 : 0);
-    const r = el.getBoundingClientRect();
+    let r = (phrase ? phrase.range : el).getBoundingClientRect();
+    // on a figure, what must stay in view is the region pointed at, not the whole picture
+    if (area) r = { top: r.top + r.height * area[1] / 100, height: r.height * area[3] / 100 };
     const gap = /^H/.test(el.tagName) ? 70 : Math.max(70, (free - r.height) / 2);
     scrollTo({ top: scrollY + r.top - gap, behavior: calm ? 'auto' : 'smooth' });
   };
-  follow.addEventListener('click', () => {
-    setFollow(follow.getAttribute('aria-pressed') !== 'true');
-    show(true);
-  });
   for (const e of ['wheel', 'touchmove']) {
     addEventListener(e, (event) => { if (!audio.paused && !box.contains(event.target)) setFollow(false); }, { passive: true });
   }
@@ -151,7 +209,7 @@
   for (const e of ['play', 'pause', 'ended']) {
     audio.addEventListener(e, () => {
       box.classList.toggle('playing', !audio.paused);
-      play.setAttribute('aria-label', audio.paused ? 'Play the short version' : 'Pause');
+      play.setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
       cancelAnimationFrame(frame);
       loop();
     });

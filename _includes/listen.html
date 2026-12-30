@@ -2,24 +2,25 @@
      A .json file beside the audio holds the section starts and the spoken lines. -->
 {% assign listen_file = site.static_files | where: 'path', page.audio | first %}
 {% if page.audio and listen_file %}
+  {% comment %} a new build gives new URLs, so a cached timing file never meets a newer figure {% endcomment %}
+  {% assign listen_v = site.time | date: '%s' %}
   <div class="listen-slot">
-  <div class="listen" data-listen data-timing="{{ page.audio | replace: '.mp3', '.json' | relative_url }}">
+  <div class="listen" data-listen data-timing="{{ page.audio | replace: '.mp3', '.json' | relative_url }}?v={{ listen_v }}">
     <div class="listen-top">
-      <button type="button" class="listen-play" aria-label="Play the short version">
+      <button type="button" class="listen-play" aria-label="Play">
         <i class="fas fa-play" aria-hidden="true"></i>
       </button>
       <div class="listen-head">
-        <div class="listen-title">In a hurry? Hear the short version</div>
-        <div class="listen-section">A 6-minute talk, not the article itself</div>
+        <div class="listen-title">{{ page.listen_title | default: "In a hurry? Hear the short version" }}</div>
+        <div class="listen-section">{{ page.listen_summary | default: "A 6-minute talk, not the article itself" }}</div>
       </div>
       <span class="listen-time">–:––</span>
-      <button type="button" class="listen-follow" aria-pressed="true" title="Scroll the page along with the voice">Follow</button>
       <button type="button" class="listen-speed" aria-label="Playback speed">1×</button>
     </div>
     <div class="listen-track" role="group" aria-label="Sections of the recording"></div>
     <p class="listen-words" aria-hidden="true" hidden></p>
-    <div class="listen-note">A summary that skips details and formulas, not a reading of the article. Spoken by an AI copy of my voice.</div>
-    <audio preload="metadata" src="{{ page.audio | relative_url }}"></audio>
+    <div class="listen-note">{{ page.listen_note | default: "A summary that skips details and formulas, not a reading of the article. Spoken by an AI copy of my voice." }}</div>
+    <audio preload="metadata" src="{{ page.audio | relative_url }}?v={{ listen_v }}"></audio>
   </div>
   </div>
 
@@ -37,9 +38,6 @@
     .listen-section { font-size: .8rem; color: var(--text-muted-color); white-space: nowrap; overflow: hidden;
       text-overflow: ellipsis; }
     .listen-time { font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--text-muted-color); }
-    .listen-follow { border: 1px solid var(--main-border-color); border-radius: .5rem; background: none; color: inherit;
-      font-size: .8rem; padding: 0 .6rem; cursor: pointer; }
-    .listen-follow[aria-pressed="true"] { border-color: var(--link-color); color: var(--link-color); }
     .listen.floating { position: fixed; bottom: 1rem; z-index: 1030; margin: 0; box-shadow: 0 8px 28px rgb(0 0 0 / 35%); }
     .listen.floating .listen-note { display: none; }
     .listen.floating .listen-words { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -50,6 +48,11 @@
     }
     .listen-mark { border-radius: .5rem; background: rgb(138 180 248 / 10%); outline: 2px solid var(--link-color);
       outline-offset: 6px; }
+    ::highlight(listen) { background: rgb(37 99 235 / 35%); }
+    .listen-spot { position: absolute; overflow: hidden; pointer-events: none; }
+    .listen-spot span { position: absolute; border: 3px solid #2563eb; border-radius: .4rem;
+      box-shadow: 0 0 0 2px #fff, 0 0 0 200vmax rgb(10 15 30 / 42%); transition: all .35s ease; }
+    @media (prefers-reduced-motion: reduce) { .listen-spot span { transition: none; } }
     .listen-speed { min-width: 3rem; border: 1px solid var(--main-border-color); border-radius: .5rem; background: none;
       color: inherit; font-size: .8rem; cursor: pointer; }
     .listen-track { display: flex; gap: 4px; margin-top: .6rem; }
@@ -63,5 +66,5 @@
     .listen-note { margin-top: .4rem; font-size: .7rem; color: var(--text-muted-color); }
   </style>
 
-  <script defer src="{{ '/assets/js/listen.js' | relative_url }}"></script>
+  <script defer src="{{ '/assets/js/listen.js' | relative_url }}?v={{ listen_v }}"></script>
 {% endif %}

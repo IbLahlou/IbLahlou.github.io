@@ -50,12 +50,93 @@
   --highlight-bg-color: rgb(11 11 13);
 }
 
-:root[data-mode='dark'] {
+:root[data-bs-theme='dark'] {
   @include more-contrast;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-mode]) {
-    @include more-contrast;
+// Tables with sentences in them: wrap the text instead of scrolling sideways ({: .wrap } under the table)
+.content .table-wrapper > table.wrap {
+  th,
+  td {
+    white-space: normal;
+    padding: 0.4rem 0.75rem;
+    vertical-align: top;
   }
 }
+
+// tall formulas in a cell must not add a vertical scroll bar
+.content .table-wrapper:has(> table.wrap) {
+  overflow-y: hidden;
+}
+
+// a long formula scrolls inside its own line instead of pushing the page sideways on a phone
+.content mjx-container[display="true"] {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+// one colour per role in formulas, the same as in the figures: \class{m-src}{e[n]} or <span class="m-src">
+:root {
+  --m-src: #c92a2a;
+  --m-flt: #2b8a3e;
+  --m-sig: #1864ab;
+  --m-wgt: #6741d9;
+  --m-res: #0b7285;
+  --m-cur: #d9480f;
+}
+
+:root[data-bs-theme='dark'] {
+  --m-src: #ff6b6b;
+  --m-flt: #51cf66;
+  --m-sig: #4dabf7;
+  --m-wgt: #b197fc;
+  --m-res: #3bc9db;
+  --m-cur: #ffa94d;
+}
+
+.content {
+  .m-src { color: var(--m-src); }
+  .m-flt { color: var(--m-flt); }
+  .m-sig { color: var(--m-sig); }
+  .m-wgt { color: var(--m-wgt); }
+  .m-res { color: var(--m-res); }
+  .m-cur { color: var(--m-cur); }
+}
+
+// icons of the SI base units, in the units table
+:root {
+  --si-s: url('/assets/img/graphics/post_13/light/unit-s.webp');
+  --si-m: url('/assets/img/graphics/post_13/light/unit-m.webp');
+  --si-kg: url('/assets/img/graphics/post_13/light/unit-kg.webp');
+  --si-A: url('/assets/img/graphics/post_13/light/unit-A.webp');
+  --si-K: url('/assets/img/graphics/post_13/light/unit-K.webp');
+  --si-mol: url('/assets/img/graphics/post_13/light/unit-mol.webp');
+  --si-cd: url('/assets/img/graphics/post_13/light/unit-cd.webp');
+}
+
+:root[data-bs-theme='dark'] {
+  --si-s: url('/assets/img/graphics/post_13/dark/unit-s.webp');
+  --si-m: url('/assets/img/graphics/post_13/dark/unit-m.webp');
+  --si-kg: url('/assets/img/graphics/post_13/dark/unit-kg.webp');
+  --si-A: url('/assets/img/graphics/post_13/dark/unit-A.webp');
+  --si-K: url('/assets/img/graphics/post_13/dark/unit-K.webp');
+  --si-mol: url('/assets/img/graphics/post_13/dark/unit-mol.webp');
+  --si-cd: url('/assets/img/graphics/post_13/dark/unit-cd.webp');
+}
+
+.content .si-icon {
+  display: inline-block;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: .3rem;
+  vertical-align: middle;
+  background: center / contain no-repeat;
+}
+.content .si-s { background-image: var(--si-s); }
+.content .si-m { background-image: var(--si-m); }
+.content .si-kg { background-image: var(--si-kg); }
+.content .si-A { background-image: var(--si-A); }
+.content .si-K { background-image: var(--si-K); }
+.content .si-mol { background-image: var(--si-mol); }
+.content .si-cd { background-image: var(--si-cd); }
