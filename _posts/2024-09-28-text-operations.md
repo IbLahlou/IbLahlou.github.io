@@ -11,7 +11,6 @@ tags:
   - text-processing
   - transformers
   - neural-networks
-pin: true
 math: true
 mermaid: true
 image:

@@ -12,7 +12,6 @@ tags:
   - quantization
 audio: /assets/audio/llm-to-agent-loops-part-1.mp3
 math: true
-pin: true
 mermaid: true
 image:
   path: /assets/img/panels/panel20@4x.webp

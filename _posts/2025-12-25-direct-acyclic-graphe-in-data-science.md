@@ -13,7 +13,6 @@ tags:
   - Data Lineage
   - Data Versioning
   - Workflow Orchestration
-pin: true
 math: true
 mermaid: true
 image:

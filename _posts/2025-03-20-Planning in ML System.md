@@ -12,7 +12,6 @@ tags:
   - Planning
   - Project
   - Management
-pin: true
 math: true
 mermaid: true
 image:

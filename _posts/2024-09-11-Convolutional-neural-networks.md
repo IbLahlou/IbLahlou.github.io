@@ -11,7 +11,6 @@ tags:
   - image-processing
   - cnn
   - neural-networks
-pin: true
 math: true
 mermaid: true
 image:

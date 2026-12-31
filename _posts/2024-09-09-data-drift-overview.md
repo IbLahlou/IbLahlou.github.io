@@ -15,7 +15,6 @@ tags:
   - probability
   - complexity-debt
   - machine-learning
-pin: true
 math: true
 mermaid: true
 image:

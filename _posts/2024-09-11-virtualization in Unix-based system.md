@@ -10,7 +10,6 @@ tags:
   - Infrastracture
   - Virtualisation
   - DevOps
-pin: true
 math: true
 mermaid: true
 image:

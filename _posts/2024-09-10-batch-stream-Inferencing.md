@@ -8,7 +8,6 @@ tags:
   - MLOps
   - model-serving
   - machine-learning
-pin: true
 math: true
 mermaid: true
 image:

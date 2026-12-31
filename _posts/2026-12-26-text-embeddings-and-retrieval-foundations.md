@@ -12,10 +12,11 @@ tags:
   - kv-cache
   - rag
 math: true
-pin: true
 mermaid: true
 image:
   path: /assets/img/panels/panel19@4x.webp
+audio: /assets/audio/text-embeddings-and-retrieval-foundations.mp3
+listen_summary: "A 7-minute talk, not the article itself"
 ---
 
 # Introduction

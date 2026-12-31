@@ -12,7 +12,6 @@ tags:
   - modeling
   - transformers
   - representation-learning
-pin: true
 math: true
 image:
   path: /assets/img/panels/panel15@4x.webp

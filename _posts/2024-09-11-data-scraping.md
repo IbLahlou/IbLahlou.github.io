@@ -11,7 +11,6 @@ tags:
   - ocr
   - report-mining
   - data-mining
-pin: true
 math: true
 mermaid: true
 image:

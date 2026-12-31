@@ -12,11 +12,12 @@ tags:
   - feature-extraction
   - representation-learning
   - neural-networks
-pin: true
 math: true
 mermaid: true
 image:
   path: /assets/img/panels/panel16@4x.webp
+audio: /assets/audio/image-operations.mp3
+listen_summary: "A 10-minute talk, not the article itself"
 ---
 
 ## Overview
@@ -53,9 +54,9 @@ RGB is what a camera sensor produces and what a display consumes, so it's the de
 | YUV       | Luminance, Chrominance | Used in compression                |
 | Grayscale | Single intensity       | No color information               |
 
-![Color spaces](/assets/img/graphics/post_16/gray/color-spaces.webp){: .dark }
-![Color spaces](/assets/img/graphics/post_16/gray/color-spaces.webp){: .light }
-_Figure 2.0: RGB cube, HSV cylinder, LAB space_
+![Color spaces](/assets/img/graphics/post_16/dark/color-spaces.webp){: .dark }
+![Color spaces](/assets/img/graphics/post_16/light/color-spaces.webp){: .light }
+_Figure 2.0: RGB cube and HSV cylinder_
 
 ### Normalization
 
@@ -65,8 +66,8 @@ $$\hat{x} = \frac{x - \mu}{\sigma}$$
 
 with $\mu, \sigma$ computed on the training set. ImageNet uses $\mu = [0.485, 0.456, 0.406]$ and $\sigma = [0.229, 0.224, 0.225]$ — those constants got copied into nearly every codebase because so many models were pretrained on ImageNet.
 
-![Normalization](/assets/img/graphics/post_16/gray/normalization.webp){: .dark }
-![Normalization](/assets/img/graphics/post_16/gray/normalization.webp){: .light }
+![Normalization](/assets/img/graphics/post_16/dark/normalization.webp){: .dark }
+![Normalization](/assets/img/graphics/post_16/light/normalization.webp){: .light }
 _Figure 3.0: Pixel distribution before and after standardization_
 
 ---
@@ -79,8 +80,8 @@ Before any modeling you usually want to know whether your images are even usable
 
 Contrast is older than digital imaging. It's how distinguishable a feature is from its surroundings, and it was studied by 19th and early-20th century vision scientists long before anyone applied it to a numpy array. There is no single formula because "how distinguishable" depends on what you're looking at — a periodic grating, a small spot on a uniform background, or a natural photograph.
 
-![Contrast definitions](/assets/img/graphics/post_16/gray/contrast.webp){: .dark }
-![Contrast definitions](/assets/img/graphics/post_16/gray/contrast.webp){: .light }
+![Contrast definitions](/assets/img/graphics/post_16/dark/contrast.webp){: .dark }
+![Contrast definitions](/assets/img/graphics/post_16/light/contrast.webp){: .light }
 _Figure 4.0: Michelson, Weber, and RMS contrast_
 
 **Michelson contrast** came from Albert Michelson, the physicist who built optical interferometers and needed a number for how visible the resulting interference fringes were. The formula assumes a clean alternation between bright ($L_{max}$) and dark ($L_{min}$):
@@ -107,8 +108,8 @@ $$C_{RMS} = \sqrt{\frac{1}{HW}\sum_{i,j} (I[i,j] - \bar{I})^2}$$
 
 A pixel-intensity histogram is the empirical distribution of brightness across the image. Treat it as a probability distribution and the usual statistical moments each say something different: the mean is exposure, the variance is contrast, the skew is how the distribution tilts (shadows-heavy or highlights-heavy), the kurtosis tells you about clipping at the extremes, and the entropy tells you how much information the image carries at all.
 
-![Histogram statistics](/assets/img/graphics/post_16/gray/histogram-statistics.webp){: .dark }
-![Histogram statistics](/assets/img/graphics/post_16/gray/histogram-statistics.webp){: .light }
+![Histogram statistics](/assets/img/graphics/post_16/dark/histogram-statistics.webp){: .dark }
+![Histogram statistics](/assets/img/graphics/post_16/light/histogram-statistics.webp){: .light }
 _Figure 5.0: Mean, variance, skew, kurtosis and entropy on a histogram_
 
 Let $p(k) = h(k)/(HW)$ be the normalized histogram.
@@ -135,9 +136,9 @@ $$H = -\sum_{k=0}^{255} p(k) \log_2 p(k) \quad (\text{entropy})$$
 
 These metrics exist because at some point you compare two images: a compressed version against the original, a denoiser's output against the clean reference, a generated image against ground truth. The metrics got better as people noticed the older ones disagreed with human judgment.
 
-![Image quality metrics](/assets/img/graphics/post_16/gray/image-quality-metrics.webp){: .dark }
-![Image quality metrics](/assets/img/graphics/post_16/gray/image-quality-metrics.webp){: .light }
-_Figure 6.0: PSNR, SSIM and LPIPS disagree on the same distortion_
+![Image quality metrics](/assets/img/graphics/post_16/dark/image-quality-metrics.webp){: .dark }
+![Image quality metrics](/assets/img/graphics/post_16/light/image-quality-metrics.webp){: .light }
+_Figure 6.0: The same PSNR for three distortions, and three different SSIM values_
 
 **PSNR** is the oldest. It came from analog signal transmission — a way to express how much noise a channel added to a signal. Adapted to images, it's just pixel-level MSE on a logarithmic scale:
 
@@ -163,8 +164,8 @@ $$\text{LPIPS}(x, y) = \sum_l \frac{1}{H_l W_l}\sum_{h,w} \|w_l \odot (\phi_l(x)
 
 These are classical statistical hypothesis tests, applied to image histograms instead of one-dimensional samples. The motivation is dataset shift: if the training and validation histograms disagree noticeably, the model is going to learn the training colors and exposure rather than the task.
 
-![Distribution comparison](/assets/img/graphics/post_16/gray/distribution-comparison.webp){: .dark }
-![Distribution comparison](/assets/img/graphics/post_16/gray/distribution-comparison.webp){: .light }
+![Distribution comparison](/assets/img/graphics/post_16/dark/distribution-comparison.webp){: .dark }
+![Distribution comparison](/assets/img/graphics/post_16/light/distribution-comparison.webp){: .light }
 _Figure 7.0: χ², Bhattacharyya and KS on two overlapping histograms_
 
 $$\chi^2 = \sum_k \frac{(h_1(k) - h_2(k))^2}{h_1(k) + h_2(k) + \epsilon}$$
@@ -179,8 +180,8 @@ A KS statistic above 0.2 between train and validation histograms usually means t
 
 Moran's I (Patrick Moran, 1950) was originally a spatial statistic for geography and ecology: do the values at neighboring locations tend to be similar (clustered) or dissimilar (dispersed)? The same scalar applies to pixels — it tells you whether the image has large smooth regions or fine alternating textures.
 
-![Moran's I](/assets/img/graphics/post_16/gray/morans-i.webp){: .dark }
-![Moran's I](/assets/img/graphics/post_16/gray/morans-i.webp){: .light }
+![Moran's I](/assets/img/graphics/post_16/dark/morans-i.webp){: .dark }
+![Moran's I](/assets/img/graphics/post_16/light/morans-i.webp){: .light }
 _Figure 8.0: Moran's I on a smooth gradient, noise, and a checkerboard_
 
 $$R[u, v] = \sum_{i,j} I[i,j] \cdot I[i+u, j+v]$$
@@ -197,9 +198,9 @@ Deterministic transformations applied to the image before it enters the model. M
 
 ### 3.1 Histogram equalization
 
-![Histogram equalization](/assets/img/graphics/post_16/gray/histogram-equalization.webp){: .dark }
+![Histogram equalization](/assets/img/graphics/post_16/dark/histogram-equalization.webp){: .dark }
 
-![Histogram equalization](/assets/img/graphics/post_16/gray/histogram-equalization.webp){: .light }
+![Histogram equalization](/assets/img/graphics/post_16/light/histogram-equalization.webp){: .light }
 
 _Figure 9.0: Global equalization vs CLAHE_
 
@@ -217,9 +218,9 @@ out = clahe.apply(gray_image)
 
 ### 3.2 Gamma correction
 
-![Gamma correction](/assets/img/graphics/post_16/gray/gamma-correction.webp){: .dark }
-![Gamma correction](/assets/img/graphics/post_16/gray/gamma-correction.webp){: .light }
-_Figure 10.0: Gamma curves for γ = 0.5, 1, 1.5, 2.2, 3_
+![Gamma correction](/assets/img/graphics/post_16/dark/gamma-correction.webp){: .dark }
+![Gamma correction](/assets/img/graphics/post_16/light/gamma-correction.webp){: .light }
+_Figure 10.0: Gamma curves for γ = 0.5, 1 and 2.2, and their effect on a grey ramp_
 
 Gamma is a leftover from CRT displays. The brightness of a phosphor was a non-linear function of the input voltage, roughly $V^{2.2}$. Cameras applied the inverse curve when encoding the signal so that the display, by undoing it, produced a linearly correct image. The convention outlived the hardware: the sRGB color space encodes images with $\gamma \approx 2.2$, and "gamma correction" is the pointwise remap used to encode, decode, or deliberately brighten/darken:
 
@@ -232,8 +233,8 @@ $$I'[i,j] = 255 \cdot \left(\frac{I[i,j]}{255}\right)^\gamma$$
 
 ### 3.3 White balance
 
-![White balance](/assets/img/graphics/post_16/gray/white-balance.webp){: .dark }
-![White balance](/assets/img/graphics/post_16/gray/white-balance.webp){: .light }
+![White balance](/assets/img/graphics/post_16/dark/white-balance.webp){: .dark }
+![White balance](/assets/img/graphics/post_16/light/white-balance.webp){: .light }
 _Figure 11.0: Gray-world white balance before and after_
 
 Different light sources have different color temperatures — tungsten lamps are warm (~3200 K), midday daylight is cool (~6500 K) — and a sensor records the same scene differently under each. White balance is the correction. The simplest version is the **gray-world assumption** (Buchsbaum, 1980): averaged over a natural scene, the three channels should be roughly equal. If they're not, scale each channel until they are.
@@ -268,8 +269,8 @@ Variants exist because the basic operation is expensive and people have found ch
 | Dilated         | $k \times k$ with gaps   | $k^2 C_{in} C_{out}$ |
 | Transposed      | inverse mapping          | $k^2 C_{in} C_{out}$ |
 
-![Convolution variants](/assets/img/graphics/post_16/gray/convolution-variants.webp){: .dark }
-![Convolution variants](/assets/img/graphics/post_16/gray/convolution-variants.webp){: .light }
+![Convolution variants](/assets/img/graphics/post_16/dark/convolution-variants.webp){: .dark }
+![Convolution variants](/assets/img/graphics/post_16/light/convolution-variants.webp){: .light }
 _Figure 12.0: Standard, depthwise, pointwise, dilated, and transposed convolution_
 
 ### 4.2 Self-attention (global)
@@ -278,8 +279,8 @@ Attention came from machine translation (Bahdanau et al., 2014), where a decoder
 
 $$\text{Attn}(Q, K, V) = \text{softmax}\!\left(\frac{QK^T}{\sqrt{d_k}}\right)V$$
 
-![Self-attention](/assets/img/graphics/post_16/gray/self-attention.webp){: .dark }
-![Self-attention](/assets/img/graphics/post_16/gray/self-attention.webp){: .light }
+![Self-attention](/assets/img/graphics/post_16/dark/self-attention.webp){: .dark }
+![Self-attention](/assets/img/graphics/post_16/light/self-attention.webp){: .light }
 _Figure 13.0: Self-attention on image patches_
 
 The trade-off against convolution is straightforward. Convolution has a strong prior — "pixels nearby in space are more related" — which is useful on small datasets but a constraint at scale. Self-attention has no such prior and has to learn relationships from data, which is what makes it data-hungry but very flexible.
@@ -291,8 +292,8 @@ The trade-off against convolution is straightforward. Convolution has a strong p
 | Inductive bias  | Strong (locality)       | Weak                          |
 | Data efficiency | High                    | Lower, needs more pretraining |
 
-![Convolution vs self-attention](/assets/img/graphics/post_16/gray/conv-vs-attention.webp){: .dark }
-![Convolution vs self-attention](/assets/img/graphics/post_16/gray/conv-vs-attention.webp){: .light }
+![Convolution vs self-attention](/assets/img/graphics/post_16/dark/conv-vs-attention.webp){: .dark }
+![Convolution vs self-attention](/assets/img/graphics/post_16/light/conv-vs-attention.webp){: .light }
 _Figure 14.0: Receptive field growth in CNN vs Transformer_
 
 ### 4.3 Mixing the two
@@ -335,8 +336,8 @@ Detection has to handle objects from a few pixels to most of the image. The old 
 
 $$P_l = \text{Conv}(C_l + \text{Upsample}(P_{l+1}))$$
 
-![Feature Pyramid Network](/assets/img/graphics/post_16/gray/fpn.webp){: .dark }
-![Feature Pyramid Network](/assets/img/graphics/post_16/gray/fpn.webp){: .light }
+![Feature Pyramid Network](/assets/img/graphics/post_16/dark/fpn.webp){: .dark }
+![Feature Pyramid Network](/assets/img/graphics/post_16/light/fpn.webp){: .light }
 _Figure 15.0: Bottom-up backbone with top-down pyramid_
 
 ---
@@ -353,8 +354,8 @@ $$y_c[i,j] = \sum_{c'} W[c, c'] \cdot x_{c'}[i,j]$$
 
 The usual purpose is to change the channel count cheaply, either to compress before an expensive 3×3 convolution or to match dimensions for a residual connection.
 
-![1×1 convolution](/assets/img/graphics/post_16/gray/1x1-conv.webp){: .dark }
-![1×1 convolution](/assets/img/graphics/post_16/gray/1x1-conv.webp){: .light }
+![1×1 convolution](/assets/img/graphics/post_16/dark/1x1-conv.webp){: .dark }
+![1×1 convolution](/assets/img/graphics/post_16/light/1x1-conv.webp){: .light }
 _Figure 16.0: 1×1 convolution as pure channel mixing_
 
 ### 6.2 Channel attention
@@ -365,8 +366,8 @@ $$s_c = \sigma(W_2 \cdot \text{ReLU}(W_1 \cdot \text{GAP}(x_c))), \quad y_c = s_
 
 Almost no extra cost, consistent accuracy gain; the original paper won the last ImageNet classification challenge.
 
-![Squeeze-and-Excitation](/assets/img/graphics/post_16/gray/se-block.webp){: .dark }
-![Squeeze-and-Excitation](/assets/img/graphics/post_16/gray/se-block.webp){: .light }
+![Squeeze-and-Excitation](/assets/img/graphics/post_16/dark/se-block.webp){: .dark }
+![Squeeze-and-Excitation](/assets/img/graphics/post_16/light/se-block.webp){: .light }
 _Figure 17.0: Squeeze-and-Excitation block_
 
 ### 6.3 Spatial attention
@@ -375,8 +376,8 @@ The dual of channel attention: pool over channels at each pixel, then learn a pe
 
 $$s[i,j] = \sigma(\text{Conv}([\text{MaxPool}_{ch}(x), \text{AvgPool}_{ch}(x)]))$$
 
-![CBAM](/assets/img/graphics/post_16/gray/cbam.webp){: .dark }
-![CBAM](/assets/img/graphics/post_16/gray/cbam.webp){: .light }
+![CBAM](/assets/img/graphics/post_16/dark/cbam.webp){: .dark }
+![CBAM](/assets/img/graphics/post_16/light/cbam.webp){: .light }
 _Figure 18.0: Channel + spatial attention (CBAM)_
 
 ---
@@ -396,8 +397,8 @@ For activation tensor $x \in \mathbb{R}^{N \times C \times H \times W}$:
 | InstanceNorm | $(H, W)$ per channel per sample | No                | Style transfer                     |
 | GroupNorm    | $(H, W, G)$ per group           | No                | Small batches in detection         |
 
-![Normalization variants](/assets/img/graphics/post_16/gray/normalization-variants.webp){: .dark }
-![Normalization variants](/assets/img/graphics/post_16/gray/normalization-variants.webp){: .light }
+![Normalization variants](/assets/img/graphics/post_16/dark/normalization-variants.webp){: .dark }
+![Normalization variants](/assets/img/graphics/post_16/light/normalization-variants.webp){: .light }
 _Figure 19.0: BatchNorm, LayerNorm, InstanceNorm, GroupNorm — which axes each reduces over_
 
 A rough rule for picking one:
@@ -426,8 +427,8 @@ $$\text{CutMix:} \quad x' = M \odot x_i + (1 - M) \odot x_j$$
 
 **CutOut** (DeVries & Taylor, 2017) is the same thing where the pasted region is zeros — it forces the model to look at other parts of the image rather than fixating on one discriminative region.
 
-![Augmentation methods](/assets/img/graphics/post_16/gray/augmentation.webp){: .dark }
-![Augmentation methods](/assets/img/graphics/post_16/gray/augmentation.webp){: .light }
+![Augmentation methods](/assets/img/graphics/post_16/dark/augmentation.webp){: .dark }
+![Augmentation methods](/assets/img/graphics/post_16/light/augmentation.webp){: .light }
 _Figure 20.0: MixUp, CutMix and CutOut_
 
 ---
@@ -447,8 +448,8 @@ L1 and L2 are the classical regression losses. **Smooth L1** is the Huber loss (
 | Smooth L1   | hybrid                              | Robust + smooth               |
 | Charbonnier | $\sqrt{(y-\hat{y})^2 + \epsilon^2}$ | Differentiable L1             |
 
-![Regression losses](/assets/img/graphics/post_16/gray/regression-losses.webp){: .dark }
-![Regression losses](/assets/img/graphics/post_16/gray/regression-losses.webp){: .light }
+![Regression losses](/assets/img/graphics/post_16/dark/regression-losses.webp){: .dark }
+![Regression losses](/assets/img/graphics/post_16/light/regression-losses.webp){: .light }
 _Figure 21.0: L1, L2, Smooth L1 and Charbonnier curves_
 
 ### Classification
@@ -459,8 +460,8 @@ Plain cross-entropy is the default. **Focal loss** (Lin et al., 2017) was introd
 
 These exist because for tasks like face recognition you do not want a fixed number of classes — you want an embedding space where same-identity samples are close and different-identity samples are far. **Triplet loss** (FaceNet, Schroff et al., 2015) makes this explicit: an anchor, a positive (same class), and a negative (different class), with a margin. **InfoNCE** generalizes to many negatives at once and is the loss behind most self-supervised contrastive learning — treat augmentations of the same image as positives, everything else in the batch as negatives.
 
-![Embedding losses](/assets/img/graphics/post_16/gray/embedding-losses.webp){: .dark }
-![Embedding losses](/assets/img/graphics/post_16/gray/embedding-losses.webp){: .light }
+![Embedding losses](/assets/img/graphics/post_16/dark/embedding-losses.webp){: .dark }
+![Embedding losses](/assets/img/graphics/post_16/light/embedding-losses.webp){: .light }
 _Figure 22.0: Triplet and InfoNCE in embedding space_
 
 ### Multi-task
@@ -487,8 +488,8 @@ Standard threshold $\tau = 0.5$. **Soft-NMS** (Bodla et al., 2017) was introduce
 
 $$s_i \leftarrow s_i \cdot e^{-\text{IoU}(M, B_i)^2 / \sigma}$$
 
-![Non-maximum suppression](/assets/img/graphics/post_16/gray/nms.webp){: .dark }
-![Non-maximum suppression](/assets/img/graphics/post_16/gray/nms.webp){: .light }
+![Non-maximum suppression](/assets/img/graphics/post_16/dark/nms.webp){: .dark }
+![Non-maximum suppression](/assets/img/graphics/post_16/light/nms.webp){: .light }
 _Figure 23.0: NMS and Soft-NMS on overlapping boxes_
 
 ### 10.2 Temperature scaling
@@ -503,8 +504,8 @@ $$\text{ECE} = \sum_m \frac{|B_m|}{N} |\text{acc}(B_m) - \text{conf}(B_m)|$$
 
 ECE > 0.05 is usually worth correcting.
 
-![Temperature scaling](/assets/img/graphics/post_16/gray/temperature-scaling.webp){: .dark }
-![Temperature scaling](/assets/img/graphics/post_16/gray/temperature-scaling.webp){: .light }
+![Temperature scaling](/assets/img/graphics/post_16/dark/temperature-scaling.webp){: .dark }
+![Temperature scaling](/assets/img/graphics/post_16/light/temperature-scaling.webp){: .light }
 _Figure 24.0: Softmax distribution and reliability diagram before/after temperature scaling_
 
 ---

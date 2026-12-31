@@ -9,7 +9,6 @@ tags:
   - Language
   - Natural-language-processing
   - historical-linguistic
-pin: true
 math: true
 mermaid: true
 image:

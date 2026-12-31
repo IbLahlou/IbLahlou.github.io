@@ -13,853 +13,714 @@ tags:
   - Fourier Transform
   - Filtering
   - Convolution
-pin: true
 math: true
 mermaid: true
 image:
   path: /assets/img/panels/panel12@4x.webp
+audio: /assets/audio/acoustic-models.mp3
+listen_summary: "An 8-minute talk, not the article itself"
 ---
 
-# Introduction
+## Introduction
 
-**ASR (Automatic Speech Recognition)** systems transform audio waveforms into text. At the heart of this process lies the **acoustic model** a statistical mapping from audio features to sound units called **phone**.
+**ASR (Automatic Speech Recognition)** systems turn an audio waveform into text. At the heart of this process lies the **acoustic model**: a statistical mapping from audio features to sound units called **phones**.
+
+A waveform is only a long list of numbers, thousands per second. The model cannot use it directly, so we transform it step by step, and each section below is one step:
+
+1. [Prepare short frames](#0-digital-signal-processing-foundations-recap) of the signal.
+2. [Filter](#1-filtering---frequency-selection) the frequencies we want.
+3. [Separate](#2-cepstral-analysis) the vocal cords from the mouth.
+4. [Compress](#3-discrete-cosine-transform-dct) the numbers.
+5. [Measure them the way the ear does](#4-mel-frequency-analysis), which gives the features called MFCCs.
+6. [Model the vocal tract](#5-linear-prediction-lpc) with a few coefficients.
+7. [Find the pitch](#6-fundamental-frequency-f0-estimation).
+8. [Read the envelope](#7-modulation-and-demodulation) of the signal.
+9. [Map features to phones](#8-acoustic-model-architectures).
+
+The formulas and drawings use one colour per role: <span class="m-src">red for the source</span> (vocal cords), <span class="m-flt">green for the filter</span> (vocal tract), <span class="m-sig">blue for the signal</span>, <span class="m-wgt">violet for weights</span> we choose or estimate, and <span class="m-res">teal for a computed result</span>.
 
 ### What's a Phone
 
-The minimal, perceptually isolable segment of sound the atomic, boundary-defined unit that any hearing system (human or machine) treats as a single entity. From Greek phōnḗ (“sound/voice”), it stays deliberately pre-linguistic, pre-musical, and pre-semantic: the raw quantum from which every audible stream is built, universally accepted in speech tech, music information retrieval, bioacoustics, and forensic audio. Core contemporary representations of the phone (what people actually use in 2025 models)
+A phone is the smallest segment of sound that a listener, human or machine, can isolate and treat as one unit. The word comes from the Greek phōnḗ, "sound" or "voice". It stays deliberately pre-linguistic, pre-musical, and pre-semantic: it says nothing yet about language, music or meaning. For that reason the term is shared by speech technology, music information retrieval, bioacoustics and forensic audio.
 
-- **Wavelets** – localized oscillatory atoms; perfect reconstruction + multi-resolution sparsity (denoising, compression, transient capture)
-- **Shapelets** – mined discriminative subsequences; shape-focused, highly interpretable for classification
-- **MFCCs / Log-Mel frames** – 20–40 ms perceptual coefficients; still the workhorse of legacy and lightweight systems
-- **CQ-Transform or Gammatone bins** – constant-Q or auditory-filterbank responses; preferred for music and environmental sound
--   **(Wav2Vec 2.0, HuBERT, Audio-ALiBi, etc.)** – dense vectors learned from raw audio; current state-of-the-art for almost everything
-- **Neural codec tokens** (EnCodec, SoundStream, DAC) – discrete 50–1500 Hz tokens; the new standard for generative and ultra-low-bitrate pipelines
-- **Sinusoidal + residual tracks** – high-quality parametric modeling for voice conversion and music
+A phone can be represented in several ways. These are the ones in use:
 
-From this neutral phone, only three classic domain-specific abstractions emerge:
+| Representation | What it is | Where it is used |
+| -------------- | ---------- | ---------------- |
+| **Wavelets** | short oscillations at several resolutions | denoising, compression, transients |
+| **Shapelets** | short shapes mined from the data | classification you can interpret |
+| **MFCCs, log-mel frames** | perceptual coefficients over 20 to 40 ms | legacy and lightweight systems |
+| **CQ-Transform, Gammatone bins** | responses of ear-like filters | music, environmental sound |
+| **Learned embeddings** | dense vectors (Wav2Vec 2.0, HuBERT, Audio-ALiBi) | the state of the art for most tasks |
+| **Neural codec tokens** | discrete tokens, 50 to 1500 Hz (EnCodec, SoundStream, DAC) | generation, very low bitrate |
+| **Sinusoids plus residual** | a parametric model of the wave | voice conversion, music |
+{: .wrap }
 
-- **Phoneme** – bundle of phones that are contrastive in a given language
-- **Grapheme** – written symbol(s) conventionally linked to a phoneme
-- **Note** – phone whose dominant attribute is stable perceived pitch (musical domain)
+The phone is neutral. Each domain then builds its own unit on top of it:
+
+- **Phoneme**: a group of phones that a given language treats as the same, and that changes meaning when swapped for another group.
+- **Grapheme**: the written symbol or symbols linked to a phoneme.
+- **Note**: in music, a phone whose main attribute is a stable pitch.
 
 ---
 
 ## 0. Digital Signal Processing Foundations Recap
 
-These operations are covered in detail in previous posts. Here's the quick reference for speech processing:
+These operations are covered in detail in previous posts. Here is the short version, as used in speech.
 
-**Convolution** $(x * h)[n]$
+A digital signal $$x[n]$$ is the value of sample number $$n$$.
 
-  how filters and systems transform signals. Convolution in time = multiplication in frequency (FFT Fast Fourier Transform speedup).
+| Operation | Formula | What it tells us |
+| --------- | ------- | ---------------- |
+| **Convolution** | $$(x*h)[n]=\sum_k x[k]\,h[n-k]$$ | what comes out when $$x$$ goes through a system $$h$$ |
+| **Correlation** | $$R_{xx}[k]=\sum_n x[n]\,x[n+k]$$ | how much the signal resembles itself $$k$$ samples later |
+| **DFT** | $$X[k]=\sum_n x[n]\,e^{-i2\pi kn/N}$$ | how much of each frequency is in the signal |
 
-**Correlation** $R_{xx}[n]$
+- A convolution in time is a multiplication in frequency. The **FFT (Fast Fourier Transform)** uses this to compute it quickly.
+- Peaks of the autocorrelation reveal the pitch period.
+- In the **DFT (Discrete Fourier Transform)**, the magnitude of $$X[k]$$ says how much of a frequency there is, and the phase says where in time it sits.
 
-  measures self-similarity at different lags. Peaks in autocorrelation reveal pitch period.
+### 0.1 Windowing
 
-**DFT (Discrete Fourier Transform)** $X[k] = \sum_n x[n] e^{-i2\pi kn/N}$
+Speech changes all the time, so we analyse short pieces of it, called frames. Cutting a frame creates abrupt edges. The DFT assumes the frame repeats forever, so these sharp cuts cause **spectral leakage**: energy spreads into neighbouring frequencies where it does not belong.
 
-  decomposes signal into frequency components. Magnitude = "how much", phase = "when".
+A **window** fixes this by fading the frame smoothly to zero at both edges. Each window has a main lobe (how wide one pure tone looks) and side lobes (how much of it leaks elsewhere):
 
-**Windowing**
+| Window | Main lobe | Side lobes | Use it for |
+| ------ | --------- | ---------- | ---------- |
+| Rectangular | narrowest | highest, -13 dB | best frequency resolution |
+| Hann | medium | -31 dB | spectral analysis |
+| Hamming | medium | -43 dB | general speech analysis |
+| Blackman | widest | lowest, -58 dB | when leakage must be minimal |
 
-  When we extract a finite frame from a continuous signal, the abrupt edges create artificial discontinuities. The DFT assumes periodicity, so these sharp cuts cause **spectral leakage** energy spreading into adjacent frequency bins where it shouldn't be.
+A narrow main lobe separates close frequencies better. Low side lobes leak less. You cannot have the best of both.
 
-A window function tapers the frame smoothly to zero at the edges:
-
-| Window      | Main Lobe Width | Side Lobe Level  | Use Case                     |
-| ----------- | --------------- | ---------------- | ---------------------------- |
-| Rectangular | Narrowest       | Highest (-13 dB) | Maximum frequency resolution |
-| Hamming     | Medium          | Low (-43 dB)     | General speech analysis      |
-| Hann        | Medium          | Lower (-31 dB)   | Spectral analysis            |
-| Blackman    | Widest          | Lowest (-58 dB)  | When leakage must be minimal |
-|             |                 |                  |                              |
-
-**Trade-off:** Narrower main lobe = better frequency resolution. Lower side lobes = less leakage. You can't optimize both this is the **time-frequency uncertainty principle**.
-
-> For speech processing, **Hamming window** is the standard choice: good balance between frequency resolution and leakage suppression.
+> For speech, the **Hamming window** is the usual choice: a good balance between resolution and leakage.
 {: .prompt-tip }
 
-**STFT (Short-Time Fourier Transform)** $X[m,k]$   sliding window DFT producing spectrograms. For speech: 20-30ms frames, 10ms hop. Time-frequency uncertainty: $\Delta t \cdot \Delta f \geq 1/4\pi$.
+### 0.2 Short-Time Fourier Transform
+
+The **STFT (Short-Time Fourier Transform)** $$X[m,k]$$ takes the DFT of one windowed frame, slides forward, and repeats. The index $$m$$ is the frame and $$k$$ the frequency. The result, drawn as an image, is the **spectrogram**. For speech, frames last 20 to 30 ms and start every 10 ms.
+
+Long frames give precise frequencies but blur the timing, and short frames do the opposite. This limit is the **time-frequency uncertainty principle**:
+
+$$\Delta t \cdot \Delta f \geq \frac{1}{4\pi}$$
 
 ---
 
 ## 1. Filtering - Frequency Selection
 
-With these foundational operations established, we can now build speech processing systems. The first step is often **filtering**: selectively passing or blocking certain frequencies to prepare the signal for analysis. Frequency notation can be $\omega$ or $f$ or $\nu$.
+The first thing we do with the signal is **filtering**: letting some frequencies pass and blocking others, to prepare it for analysis. A frequency is written $$f$$ or $$\nu$$ in hertz, or $$\omega=2\pi f$$ in radians per second.
 
-![Filtering Dark Mode](../assets/img/graphics/post_12/dark/filtre.webp){: .dark }
+![Filtering Dark Mode](/assets/img/graphics/post_12/dark/filtre.webp){: .dark }
+![Filtering Light Mode](/assets/img/graphics/post_12/light/filtre.webp){: .light }
+_Figure 1.0: Effect of classical filters on a signal, in time and in frequency_
 
-![Filtering Light Mode](../assets/img/graphics/post_12/light/filtre.webp){: .light }
-_Figure 1.0:Effect of Classical Filters on Signals in Time and Frequency Domains_
+The top row is the signal before and after. The bottom row is the **magnitude response** $$\lvert H\rvert$$: the fraction of each frequency that survives, from 1 (all of it) to 0 (none).
 
 ### 1.1 Filter Types by Frequency Response
 
-Filters are categorized by which frequencies they allow through:
+Filters are named after the frequencies they let through. The boundary $$f_c$$ is the **cutoff frequency**.
 
-| Type      | Passes                 | Blocks          | Use Case                                                                                                                 |
-| --------- | ---------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Low-pass  | $f < f_c$              | $f > f_c$       | Attenuates high frequencies; used to reduce hiss, emphasize bass, or prevent aliasing in digital audio recording.        |
-| High-pass | $f > f_c$              | $f < f_c$       | Attenuates low frequencies; used to remove rumble, DC offset, or low-end noise in microphones and mixers.                |
-| Band-pass | $f_1 < f < f_2$        | else            | Passes a specific frequency range; used in equalizers, crossovers, or to isolate instruments/vocals in audio production. |
-| Band-stop | $f < f_1$ or $f > f_2$ | $f_1 < f < f_2$ | Rejects a specific frequency range; used to eliminate hum, feedback, or unwanted resonances in sound systems.            |
+| Type | Passes | Typical use |
+| ---- | ------ | ----------- |
+| Low-pass | below $$f_c$$ | reduce hiss, prevent aliasing when sampling |
+| High-pass | above $$f_c$$ | remove rumble, DC offset, microphone noise |
+| Band-pass | from $$f_1$$ to $$f_2$$ | equalizers, isolating a voice or instrument |
+| Band-stop (notch) | all except $$f_1$$ to $$f_2$$ | remove hum, feedback, a resonance |
 
 ### 1.2 Filter Design: Magnitude Response Characteristics
 
-![Filtering Dark Mode](../assets/img/graphics/post_12/dark/filtredesign.webp){: .light}
+The type says **which** frequencies pass. The **design** says **how** the response goes from passing to blocking. No real filter is a vertical wall, so each design gives something up to get something else.
 
-![Filtering Light Mode](../assets/img/graphics/post_12/light/filtredesign.webp){: .dark }
-_Figure 1.1: Filter Design types_
+![Filter designs, dark](/assets/img/graphics/post_12/dark/filtredesign.webp){: .dark }
+![Filter designs, light](/assets/img/graphics/post_12/light/filtredesign.webp){: .light }
+_Figure 1.1: Five filter designs of the same order_
 
-While the filter type determines **which frequencies** to pass or block, the **filter design** determines **how** this transition occurs. Different filter approximations offer trade-offs between passband flatness, stopband attenuation, transition sharpness, and phase response.
+Four words describe a design:
 
-The magnitude response $|H(j\omega)|$ characterizes how a filter attenuates signals at different frequencies. Key design considerations include:
+- **Passband ripple**: waves in the region that passes (ideally none).
+- **Stopband ripple**: waves in the region that is blocked.
+- **Transition bandwidth**: how wide the region between the two is.
+- **Rolloff rate**: how fast the attenuation grows inside it.
 
-- **Passband ripple**: Oscillations in the passband (ideally zero)
-- **Stopband ripple**: Oscillations in the stopband
-- **Transition bandwidth**: Width of the transition between passband and stopband
-- **Rolloff rate**: How quickly attenuation increases in the transition band
+| Design | Passband | Stopband | Transition | Choose it when |
+| ------ | -------- | -------- | ---------- | -------------- |
+| Butterworth | flat | flat | moderate | the signal must be distorted as little as possible |
+| Bessel | flat | flat | slow | the shape of the wave matters (pulses, audio) |
+| Chebyshev I | ripple | flat | sharp | you need a steep cutoff and can accept waves in the passband |
+| Chebyshev II | flat | ripple | sharp | the passband must stay clean |
+| Elliptic | ripple | ripple | sharpest | the filter order must be as low as possible |
+{: .wrap }
 
-| Type         | Passband | Stopband | Transition | Use Case                                                                                                    |
-| ------------ | -------- | -------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| Butterworth  | Flat     | Flat     | Moderate   | Maximally flat response; used when minimal distortion and good phase response are critical.                 |
-| Bessel       | Flat     | Flat     | Slow       | Linear phase and constant group delay; used when preserving waveform shape is critical (pulse/audio).       |
-| Chebyshev I  | Ripple   | Flat     | Sharp      | Accepts passband ripple for sharper rolloff; used when steep cutoff is needed with good stopband rejection. |
-| Chebyshev II | Flat     | Ripple   | Sharp      | Maintains flat passband with stopband ripple; used when pristine passband quality is essential.             |
-| Elliptic     | Ripple   | Ripple   | Sharpest   | Trades ripples in both bands for minimal transition width; used when filter order must be minimized.        |
+Each design is one choice of formula. Write $$\Omega=\omega/\omega_c$$ for the frequency counted in cutoffs, and $$n$$ for the order of the filter:
 
-> **Notation Guide**
->
-> **$\Omega$ (Omega):** Normalized frequency = $\omega/\omega_c$ (dimensionless ratio)
->
-> **$\varepsilon$ (Epsilon):** Ripple factor controlling passband/stopband ripple amplitude $$\varepsilon = \sqrt{10^{R_p/10} - 1}$$ where $R_p$ is passband ripple in dB. Example: $\varepsilon = 0.5 \Rightarrow R_p \approx 0.97$ dB
->
-> **$B_n(s)$:** Reverse Bessel polynomial of order $n$ $$B_n(s) = \sum_{k=0}^{n} \frac{(2n-k)!}{2^{n-k} \cdot k! \cdot (n-k)!} s^k$$ Examples: $B_1(s) = s+1$, $B_3(s) = s^3 + 6s^2 + 15s + 15$
-> 📖 [Wikipedia: Bessel Filter](https://en.wikipedia.org/wiki/Bessel_filter) | [Bessel Polynomials](https://en.wikipedia.org/wiki/Bessel_polynomials)
->
-> **$C_n(x)$:** Chebyshev polynomial of the first kind $$C_n(x) = \begin{cases} \cos(n \arccos x) & |x| \leq 1 \ \cosh(n \text{ arccosh } x) & |x| > 1 \end{cases}$$ Examples:
-> $C_0(x) = 1$, $C_1(x) = x$, $C_2(x) = 2x^2-1$, $C_3(x) = 4x^3-3x$
-> 📖 [Wikipedia: Chebyshev Polynomials](https://en.wikipedia.org/wiki/Chebyshev_polynomials)
->
-> **$R_n(\xi, x)$:** Jacobian elliptic rational function (order $n$, selectivity $\xi$)
->
-> - Alternates between 0 and ±1, creating equiripple in both bands
-> - $\xi$ controls transition sharpness
-> - 📖 [Wikipedia: Jacobian Elliptic Functions](https://en.wikipedia.org/wiki/Jacobi_elliptic_functions)
-{: .prompt-info }
+| Design | Squared magnitude $$\lvert H(j\Omega)\rvert^2$$ |
+| ------ | ----------------------------------------------- |
+| Butterworth | $$\dfrac{1}{1+\Omega^{2n}}$$ |
+| Chebyshev I | $$\dfrac{1}{1+\varepsilon^2 C_n^2(\Omega)}$$ |
+| Chebyshev II | $$\dfrac{1}{1+\dfrac{1}{\varepsilon^2 C_n^2(1/\Omega)}}$$ |
+| Elliptic | $$\dfrac{1}{1+\varepsilon^2 R_n^2(\xi,\Omega)}$$ |
+{: .wrap }
+
+For Chebyshev II, $$\Omega=1$$ marks the start of the stopband, not the cutoff.
+
+Bessel is defined by its transfer function instead, $$H(s)=B_n(0)/B_n(s)$$, because it is built to delay all frequencies almost equally.
+
+<details markdown="1">
+<summary>What the symbols mean: ripple factor and the three families of polynomials</summary>
+
+**Ripple factor** $$\varepsilon$$ sets how tall the waves are. With $$R_p$$ the passband ripple in decibels:
+
+$$\varepsilon = \sqrt{10^{R_p/10} - 1}$$
+
+For example, $$\varepsilon = 0.5$$ gives $$R_p \approx 0.97$$ dB.
+
+**Chebyshev polynomial of the first kind** $$C_n(x)$$ oscillates between -1 and 1 while $$\lvert x\rvert \le 1$$, then grows very fast. That is why the ripple stays in one band and the fall is steep:
+
+$$C_n(x)=\begin{cases}\cos(n\arccos x) & \lvert x\rvert\le 1\\ \cosh(n\,\mathrm{arccosh}\,x) & x>1\end{cases}$$
+
+The first ones are $$C_0=1$$, $$C_1=x$$, $$C_2=2x^2-1$$, $$C_3=4x^3-3x$$. See [Chebyshev polynomials](https://en.wikipedia.org/wiki/Chebyshev_polynomials).
+
+**Reverse Bessel polynomial** $$B_n(s)$$:
+
+$$B_n(s)=\sum_{k=0}^{n}\frac{(2n-k)!}{2^{n-k}\,k!\,(n-k)!}\,s^k$$
+
+For example, $$B_1(s)=s+1$$ and $$B_3(s)=s^3+6s^2+15s+15$$. See [Bessel filter](https://en.wikipedia.org/wiki/Bessel_filter) and [Bessel polynomials](https://en.wikipedia.org/wiki/Bessel_polynomials).
+
+**Elliptic rational function** $$R_n(\xi,x)$$ oscillates between -1 and 1 in the passband. In the stopband its magnitude stays above a large minimum value, which is what blocks the signal. The selectivity $$\xi$$ sets how sharp the transition is. See [Jacobi elliptic functions](https://en.wikipedia.org/wiki/Jacobi_elliptic_functions).
+
+</details>
 
 ### 1.3 Digital Filter Implementations
 
-Digital filters are fundamentally distinguished by their use of feedback in the difference equation.
+A digital filter is a **difference equation**: a rule that computes each output sample from other samples. The question that separates the two families is whether the rule reuses its own past outputs (feedback).
 
-#### Non-Recursive Filters (FIR)
+#### 1.3.1 Non-Recursive Filters (FIR)
 
-A **non-recursive filter** computes output using only current and past inputs no feedback loop.
+A **non-recursive filter** uses only the current and past inputs:
 
-$$y[n] = \sum_{k=0}^{M} b_k \cdot x[n-k]$$
+$$\class{m-res}{y[n]} = \sum_{k=0}^{M} \class{m-wgt}{b_k}\, \class{m-sig}{x[n-k]}$$
 
-**Intuition:** Output is a weighted sum of the current and past $M$ input samples only. If you feed an impulse (single spike), the output dies after $M$ samples hence "finite impulse response."
+The output is a weighted sum of the last $$M+1$$ inputs, and the $$b_k$$ are the weights. If you feed an impulse (single spike), the output dies after $$M$$ samples, hence the name **finite impulse response**.
 
-| Property            | Explanation                                    |
-| ------------------- | ---------------------------------------------- |
-| Always stable       | No feedback → no risk of runaway oscillation   |
-| Linear phase        | Symmetric coefficients preserve waveform shape |
-| Higher order needed | Need many taps for sharp cutoffs               |
+#### 1.3.2 Recursive Filters (IIR)
 
-#### Recursive Filters (IIR)
+A **recursive filter** also uses its past outputs, weighted by $$a_k$$:
 
-A **recursive filter** incorporates feedback output depends on past outputs as well as inputs.
+$$\class{m-res}{y[n]} = \sum_{k=0}^{M} \class{m-wgt}{b_k}\, \class{m-sig}{x[n-k]} - \sum_{k=1}^{N} \class{m-wgt}{a_k}\, \class{m-res}{y[n-k]}$$
 
-$$y[n] = \sum_{k=0}^{M} b_k \cdot x[n-k] - \sum_{k=1}^{N} a_k \cdot y[n-k]$$
+Because the output feeds back, one spike can ring forever, hence **infinite impulse response**. The feedback creates resonances, which give sharp frequency responses with few coefficients.
 
-**Intuition:** Output depends on past inputs AND past outputs (feedback). An impulse can theoretically ring forever hence "infinite impulse response." The feedback creates resonances that achieve sharp frequency responses with fewer coefficients.
+| Property | Non-recursive (FIR) | Recursive (IIR) |
+| -------- | ------------------- | --------------- |
+| Stability | always stable | unstable if a pole leaves the unit circle |
+| Order needed for a sharp cutoff | high | low: order 2 can do the work of about 50 FIR taps |
+| Phase | can be linear, which keeps the wave shape | delays frequencies differently |
+| In speech | pre-emphasis | the LPC vocal tract filter, de-emphasis |
+{: .wrap }
 
-| Property         | Explanation                                                                   |
-| ---------------- | ----------------------------------------------------------------------------- |
-| Can be unstable  | Feedback can cause output to explode if poles outside unit circle             |
-| Lower order      | Feedback provides "free" filtering; 2nd-order IIR ≈ 50th-order FIR            |
-| Phase distortion | Different frequencies delayed differently (problematic for some applications) |
+> A recursive filter must be checked for stability: all its poles have to lie inside the unit circle of the z-plane.
+{: .prompt-warning }
 
-> Recursive filters can become unstable if not designed carefully. Always verify that all poles are inside the unit circle in the z-plane.
-> {: .prompt-warning }
+#### 1.3.3 Pre-emphasis Filter
 
-**In speech processing:**
+Pre-emphasis is the simplest filter in the speech pipeline. It subtracts from each sample most of the previous one:
 
-- **Non-recursive (FIR):** Mel filterbanks (linear phase preserves temporal structure)
-- **Recursive (IIR):** Pre-emphasis (simple 1st-order, low latency)
+$$\class{m-res}{y[n]} = \class{m-sig}{x[n]} - \class{m-wgt}{\alpha}\, \class{m-sig}{x[n-1]}, \qquad \alpha \approx 0.97$$
 
-#### Pre-emphasis Filter
+A slow wave barely changes between two samples, so the subtraction almost cancels it. A fast wave changes a lot, so it survives.
 
+To see this as a formula, we use the **transfer function** $$H(z)$$, where $$z^{-1}$$ stands for "delay by one sample". Setting $$z=e^{i\omega}$$ then gives the response at each frequency:
 
-$$y[n] = x[n] - \alpha x[n-1], \quad \alpha \approx 0.97$$
+$$\class{m-flt}{H(z)} = 1-\class{m-wgt}{\alpha}\, z^{-1}$$
 
-**Transfer function:** $H(z) = 1 - \alpha z^{-1}$
+$$\class{m-flt}{\lvert H(e^{i\omega})\rvert} = \sqrt{1+\alpha^2-2\alpha\cos\omega}$$
 
-**Frequency response:** $\lvert H(e^{i\omega}) \rvert = \sqrt{1 + \alpha^2 - 2\alpha\cos\omega}$
+The result rises by about 6 dB each time the frequency doubles.
 
-Boosts high frequencies ~6 dB/octave.
+![Pre-emphasis, dark](/assets/img/graphics/post_12/dark/pre-emphasis-filter.webp){: .dark }
+![Pre-emphasis, light](/assets/img/graphics/post_12/light/pre-emphasis-filter.webp){: .light }
+_Figure 1.2: Pre-emphasis gain for three values of α_
 
-![Pre-emphasis Filtering Light Mode](../assets/img/graphics/post_12/light/pre-emphasis-filter.webp)
-{: .light}
+#### 1.3.4 Why Pre-emphasis?
 
-![Pre-emphasis Filtering Dark Mode](../assets/img/graphics/post_12/dark/pre-emphasis-filter.webp){: .dark }
-_Figure 1.2:  Pre-Emphasis Filter Design types_
-
-#### Why Pre-emphasis?
-
-The glottal source (vocal cord vibration) has a natural spectral tilt: energy decreases ~20 dB/decade at higher frequencies. Pre-emphasis compensates for this, giving high-frequency formants more weight in analysis. Without it, low frequencies would dominate MFCC computation.
+The vocal cords produce much less energy at high frequencies than at low ones, about 20 dB less each time the frequency is multiplied by ten. Pre-emphasis compensates, so that the high resonances of the mouth count in the analysis. Without it, low frequencies would dominate the MFCCs.
 
 ### 1.4 Common Filter Artifacts and Phenomena
 
-| Artifact         | Cause                                    | Manifestation                            | Mitigation                                                                 |
-| ---------------- | ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------- |
-| Gibbs Phenomenon | Brick-wall ideal filters (discontinuity) | ~9% overshoot, persistent ringing        | Use realizable filters with gradual transitions; apply window functions.   |
-| Ringing          | Sharp cutoff filters                     | Temporal oscillations near transients    | Lower filter order; use Butterworth over Chebyshev/Elliptic.               |
-| Passband Ripple  | Chebyshev I, Elliptic designs            | Amplitude variations in passband         | Use Butterworth or Chebyshev II if flat passband is critical.              |
-| Stopband Ripple  | Chebyshev II, Elliptic designs           | Incomplete attenuation in stopband       | Increase filter order or use Butterworth/Chebyshev I for better rejection. |
-| Phase Distortion | Recursive filters (non-linear phase)     | Frequency components delayed differently | Use non-recursive filters for linear phase; minimize with Butterworth.     |
-| Pre-ringing      | Non-causal or symmetric non-recursive    | Oscillations before transient            | Accept for offline processing; use minimum-phase designs for real-time.    |
+Filters also leave traces of their own. These are the ones to recognise:
+
+| Artifact | Cause | What you see | What to do |
+| -------- | ----- | ------------ | ---------- |
+| Gibbs phenomenon | ideal brick-wall filter | about 9% overshoot and lasting ringing | gradual transitions, window functions |
+| Ringing | sharp cutoff | oscillation near sudden changes | lower order, Butterworth |
+| Passband ripple | Chebyshev I, Elliptic | amplitude varies where it should not | Butterworth or Chebyshev II |
+| Stopband ripple | Chebyshev II, Elliptic | some blocked content leaks through | higher order, Butterworth or Chebyshev I |
+| Phase distortion | recursive filters | frequencies delayed differently | linear-phase FIR, or Bessel |
+| Pre-ringing | symmetric or non-causal filters | oscillation before a sudden change | fine offline; minimum phase for real time |
+{: .wrap }
 
 ---
 
 ## 2. Cepstral Analysis
 
-Now that we can filter and shape the spectrum, we need a way to **separate** the two main components of speech: the excitation source (vocal cords) and the vocal tract filter. The cepstrum provides exactly this capability.
+Speech has two authors. The **excitation source**, the vocal cords, sends a train of pulses. The **vocal tract**, the throat and mouth, shapes each pulse. Recognising a sound needs the mouth, and recognising the pitch needs the cords, so we want to separate them. The **cepstrum** does this.
 
-![Cepstrum Time domain Dark Mode](../assets/img/graphics/post_12/dark/cepstrum_time.webp)
-{: .dark }
-![Cepstrum Light Mode](../assets/img/graphics/post_12/light/cepstrum_time.webp){: .light }
-_Figure 2.0: Cepstrum separating source and filter in time domain_
+![Source and filter in time, dark](/assets/img/graphics/post_12/dark/cepstrum_time.webp){: .dark }
+![Source and filter in time, light](/assets/img/graphics/post_12/light/cepstrum_time.webp){: .light }
+_Figure 2.0: Source and filter in time_
 
+### 2.1 Homomorphic Deconvolution
 
- ![Cepstrum Dark Mode](../assets/img/graphics/post_12/dark/cepstrum_frequency.webp){: .dark } 
- ![Cepstrum Light Mode](../assets/img/graphics/post_12/light/cepstrum_frequency.webp){: .light } 
-_Figure 2.1: Cepstrum separating source and filter in frequency domain_
+In time, the speech is the source convolved with the filter, which is hard to undo:
 
+$$\class{m-sig}{s[n]} = \class{m-src}{e[n]} * \class{m-flt}{h[n]}$$
 
-### Homomorphic Deconvolution
+In frequency, the convolution becomes a product:
 
-Speech = source _ filter: $s[n] = e[n] _ h[n]$
+$$\class{m-sig}{S(f)} = \class{m-src}{E(f)}\cdot \class{m-flt}{H(f)}$$
 
-In frequency: $S(f) = E(f) \cdot H(f)$
+![Source and filter in frequency, dark](/assets/img/graphics/post_12/dark/cepstrum_frequency.webp){: .dark }
+![Source and filter in frequency, light](/assets/img/graphics/post_12/light/cepstrum_frequency.webp){: .light }
+_Figure 2.1: Source and filter in frequency_
 
-Take log: $\log S = \log E + \log H$
+Take log, and the product becomes a sum, which we know how to separate:
 
-**Cepstrum:** inverse DFT of log magnitude spectrum
+$$\class{m-sig}{\log\lvert S\rvert} = \class{m-src}{\log\lvert E\rvert} + \class{m-flt}{\log\lvert H\rvert}$$
 
-$$c[n] = \mathcal{F}^{-1}\{\log \lvert X[k] \rvert\}$$
+The **cepstrum** is the inverse DFT of this log magnitude spectrum:
 
-### Quefrency Domain
+$$\class{m-res}{c[n]} = \mathcal{F}^{-1}\{\class{m-sig}{\log\lvert S[k]\rvert}\}$$
 
-**Quefrency** is the independent variable in the cepstral domain it has units of time (samples or milliseconds) but represents "rate of change in the spectrum." The name is an anagram of "frequency," following the cepstrum/spectrum wordplay.
+"Homomorphic" means exactly this: an operation that turns convolution into addition.
 
-- Low quefrency: slow spectral variations (vocal tract = formants)
-- High quefrency: fast spectral variations (pitch harmonics)
+### 2.2 Quefrency Domain
 
-### Liftering
+The horizontal axis of the cepstrum is called **quefrency**. It is measured in time (samples or milliseconds) but it describes how fast the spectrum changes. "Cepstrum" and "quefrency" are "spectrum" and "frequency" with letters moved around, because we are analyzing the spectrum of a spectrum.
 
-Keep only low-quefrency components:
+- **Low quefrency**: slow variations of the spectrum. This is the vocal tract and its resonances, the **formants**.
+- **High quefrency**: fast variations. These are the pitch harmonics.
 
-$$\hat{c}[n] = c[n] \cdot l[n]$$
+### 2.3 Liftering
 
-where $l[n]$ is a low-pass lifter.
+Filtering in the cepstrum is called **liftering**. We multiply by a window $$l[n]$$ that keeps only low quefrencies:
 
+$$\class{m-flt}{\hat{c}[n]} = \class{m-res}{c[n]}\cdot \class{m-wgt}{l[n]}$$
 
+![Cepstrum and liftering, dark](/assets/img/graphics/post_12/dark/cepstrum_quefrency.webp){: .dark }
+![Cepstrum and liftering, light](/assets/img/graphics/post_12/light/cepstrum_quefrency.webp){: .light }
+_Figure 2.2: Cepstrum and liftering_
 
-![Cepstrum Dark Mode](../assets/img/graphics/post_12/dark/cepstrum_quefrency.webp){: .light } 
-![Cepstrum Light Mode](../assets/img/graphics/post_12/light/cepstrum_quefrency.webp){: .dark } 
-_Figure 2.1: Cepstrum separating source and filter in quefrency domain_
+What remains is the shape of the vocal tract without the pitch, so the result depends much less on how high or low the speaker talks. This is the basis of speaker-independent recognition.
 
-### Cepstrum Intuition
-
-**Etymology:** "Cepstrum" is an anagram of "spectrum" we're analyzing the spectrum of a spectrum.
-
-**Separation principle:** The vocal tract (slow-varying formants) appears at low quefrencies. The pitch harmonics (fast-varying) appear at high quefrencies. Liftering removes pitch, leaving vocal tract shape the basis for speaker-independent recognition.
-
-**Connection to MFCCs:** MFCCs are essentially cepstral coefficients computed on a mel-warped spectrum. The DCT decorrelates the log mel energies, producing a compact representation of the spectral envelope.
+**Connection to MFCCs:** they are cepstral coefficients computed on a spectrum that has first been bent to match human hearing. The next two sections build the two pieces needed: the transform, then the hearing scale.
 
 ---
 
 ## 3. Discrete Cosine Transform (DCT)
 
-Before introducing mel-frequency processing, we first define the transform that will ultimately produce the cepstral coefficients. MFCCs are _defined_ as the DCT of log-mel energies, so the DCT must be understood first.
+The **DCT (Discrete Cosine Transform)** is a cousin of the Fourier transform that uses only cosines, so its result is real. We need it because MFCCs are _defined_ as the DCT of log-mel energies.
 
-The **Discrete Cosine Transform (DCT)** is a real-valued orthogonal transform closely related to the Fourier transform, but using only cosine basis functions. Its key role is to decorrelate inputs and compact energy into a small number of coefficients.
+### 3.1 Definition (DCT-II)
 
-### Definition (DCT-II)
+$$\class{m-res}{C[k]} = \sum_{n=0}^{N-1} \class{m-sig}{x[n]}\,\cos\left(\frac{\pi k(2n+1)}{2N}\right)$$
 
-$$  
-C[k] = \sum_{n=0}^{N-1} x[n]\cos\left(\frac{\pi k(2n+1)}{2N}\right)  
-$$
+Each $$C[k]$$ measures how much the input looks like a cosine that makes $$k$$ half-turns across it.
 
-### Why the DCT Is Used
+### 3.2 Why the DCT Is Used
 
-- **Energy compaction:** Most signal energy concentrates in the first few coefficients
-- **Decorrelation:** Approximates the Karhunen–Loève Transform for short-term speech spectra
-- **Real-valued output:** No complex arithmetic
+Neighbouring energies in a speech spectrum move together: they are correlated. The DCT turns them into a shorter and less redundant list.
 
-These properties make the DCT ideal for transforming correlated spectral energies into a compact statistical representation.
+- **Energy compaction**: most of the information ends up in the first few coefficients.
+- **Decorrelation**: it comes close to the Karhunen-Loève transform, the best possible one, for short speech spectra.
+- **Real-valued output**: no complex numbers.
 
-|Property|DFT|DCT|
-|---|---|---|
-|Output|Complex|Real|
-|Boundary|Periodic|Symmetric extension|
-|Compaction|Good|Better|
+| Property | DFT | DCT |
+| -------- | --- | --- |
+| Output | complex | real |
+| Assumed beyond the frame | repeats | mirrors |
+| Compaction | good | better |
 
 ---
 
 ## 4. Mel-Frequency Analysis
 
-The cepstrum operates on **linear frequency**, but human hearing does not. To align spectral analysis with perception, frequencies are first warped to the **mel scale**, producing **Mel-Frequency Cepstral Coefficients (MFCCs)** after DCT.
+So far every frequency counts the same, but the ear does not work that way. So we first bend the frequency axis to the **mel scale**, and only then apply the DCT. The result is the **MFCCs (Mel-Frequency Cepstral Coefficients)**.
 
-### The Origin of "Mel"
+### 4.1 The Origin of "Mel"
 
-The term _mel_ (from _melody_) was introduced by Stevens, Volkmann, and Newman (1937) during early studies of pitch perception.
+The word _mel_, from _melody_, was introduced by Stevens, Volkmann and Newman (1937) in early studies of pitch perception.
 
-### Why We Need the Mel Scale
+### 4.2 Why We Need the Mel Scale
 
-Human auditory resolution is high at low frequencies and coarse at high frequencies:
+We hear low frequencies finely and high frequencies coarsely:
 
-- **100 Hz → 200 Hz** sounds like a large jump
-- **5000 Hz → 5100 Hz** sounds negligible
-    
-This motivates a nonlinear frequency axis that expands low frequencies and compresses high ones.
+- from **100 Hz to 200 Hz** sounds like a large jump;
+- from **5000 Hz to 5100 Hz** is barely noticed.
 
-### Mel Scale Formulas
+The mel scale stretches the low frequencies and squeezes the high ones, so that equal steps sound equal.
 
-Forward mapping (Hz → mel):
-$$  
-m = 2595 \log_{10}\left(1 + \frac{f}{700}\right)  
-$$
-or equivalently,
-$$  
-m = 1127 \ln\left(1 + \frac{f}{700}\right)  
-$$
-Inverse mapping (mel → Hz):
-$$  
-f = 700\left(10^{\frac{m}{2595}} - 1\right)  
-$$
-or
-$$  
-f = 700\left(e^{\frac{m}{1127}} - 1\right)  
-$$
-Equal mel intervals correspond to equal perceived pitch intervals.
+### 4.3 Mel Scale Formulas
 
+From hertz $$f$$ to mel $$m$$, and back:
 
-![Mel Scale Dark Mode](assets/img/graphics/post_12/dark/frequency-to-mel.webp){: .dark } ![Mel Scale Light Mode](assets/img/graphics/post_12/light/frequency-to-mel.webp){: .light } 
-_Figure 3.0: The Mel Scale: Modeling Human Hearing_
+$$m = 2595\,\log_{10}\left(1+\frac{f}{700}\right)$$
 
----
+$$f = 700\left(10^{m/2595}-1\right)$$
 
-### Mel Filterbank
+The same pair with the natural logarithm is $$m = 1127\ln(1+f/700)$$ and $$f = 700\,(e^{m/1127}-1)$$.
 
-Triangular filters are uniformly spaced in the **mel domain**, not in Hz. Each filter (H_m[k]) spans three adjacent mel-spaced frequency points:
+![Mel scale, dark](/assets/img/graphics/post_12/dark/frequency-to-mel.webp){: .dark }
+![Mel scale, light](/assets/img/graphics/post_12/light/frequency-to-mel.webp){: .light }
+_Figure 3.0: The same 1000 Hz step, low and high on the mel curve_
 
-$$  
-H_m[k] =  
-\begin{cases}  
-0 & k < f[m-1] \\  
-\frac{k - f[m-1]}{f[m] - f[m-1]} & f[m-1] \le k < f[m] \\  
-\frac{f[m+1] - k}{f[m+1] - f[m]} & f[m] \le k < f[m+1] \\ 
-0 & k \ge f[m+1]  
-\end{cases}  
-$$
+### 4.4 Mel Filterbank
 
----
+We place triangular filters at equal distances **in mel**, so in hertz they are narrow at the bottom and wide at the top. Filter number $$m$$ rises from the centre of its left neighbour, peaks at its own centre $$f[m]$$, and falls to the centre of its right neighbour:
 
-### Filterbank Energies
+$$H_m[k]=\begin{cases}
+\dfrac{k-f[m-1]}{f[m]-f[m-1]} & f[m-1]\le k<f[m]\\[2ex]
+\dfrac{f[m+1]-k}{f[m+1]-f[m]} & f[m]\le k<f[m+1]\\[2ex]
+0 & \text{elsewhere}
+\end{cases}$$
 
-Applying the mel filters to the power spectrum produces mel-band energies:
-$$  
-E_m = \sum_{k=0}^{N/2} |X[k]|^2 \cdot H_m[k]  
-$$
-These energies are perceptually meaningful but highly correlated.
+Here $$k$$ is a DFT frequency index, and $$f[m]$$ is the index closest to the centre of filter $$m$$.
 
+### 4.5 MFCC Processing Pipeline
 
-### MFCC Computation
+The whole computation is five steps on one windowed frame $$x[n]$$ of $$N$$ samples.
 
-Log compression models loudness perception:
+**Step 1, Fourier transform.** Go from time to frequency:
 
-$$  
-\tilde{E}_m = \log E_m  
-$$
+$$\class{m-sig}{X[k]} = \sum_{n=0}^{N-1} \class{m-sig}{x[n]}\,e^{-j\frac{2\pi}{N}kn},\qquad k=0,\dots,N-1$$
 
-Finally, MFCCs are obtained by applying the DCT:
+**Step 2, power spectrum.** Drop the phase and keep the energy:
 
-$$  
-c_i =  
-\sum_{m=1}^{M}  
-\tilde{E}_m  
-\cos\left(  
-\frac{\pi i(m - 0.5)}{M}  
-\right)  
-$$
+$$\class{m-sig}{P[k]} = \class{m-sig}{\lvert X[k]\rvert^2}$$
 
-Thus, **MFCCs are the DCT of log-mel filterbank energies**.
+**Step 3, mel filterbank.** Each of the $$M$$ triangles adds up the energy under it:
 
----
+$$\class{m-res}{E_m} = \sum_{k=0}^{N/2} \class{m-sig}{P[k]}\,\class{m-flt}{H_m[k]},\qquad m=1,\dots,M$$
 
-### Dynamic Features
+This takes $$N/2+1$$ frequency values down to $$M$$ band energies.
 
-Delta and delta-delta coefficients capture temporal dynamics:
+**Step 4, logarithm.** Loudness is perceived roughly logarithmically, and the logarithm also turns products into sums, as in the cepstrum:
 
-$$  
-\Delta c_t =  
-\frac{  
-\sum_{n=1}^{N} n(c_{t+n} - c_{t-n})  
-}{  
-2\sum_{n=1}^{N} n^2  
-}  
-$$
+$$\class{m-res}{\tilde{E}_m} = \log \class{m-res}{E_m}$$
 
-Standard feature vector: **39 dimensions**
+**Step 5, DCT.** Decorrelate the band energies and keep the first $$L$$ coefficients:
 
-- 13 static MFCCs
-- 13 deltas    
-- 13 delta-deltas
+$$\class{m-res}{c_i} = \sum_{m=1}^{M}\class{m-res}{\tilde{E}_m}\,\cos\left(\frac{\pi i\,(m-0.5)}{M}\right),\qquad i=0,\dots,L-1$$
 
-#### MFCC Processing Pipeline
+In one sentence: **MFCCs are the DCT of log-mel filterbank energies**.
 
-Let (x[n]) be a real-valued, finite-length speech frame of length (N), windowed in time.
+### 4.6 MFCC Mapping (Operator Form)
 
+The same five steps, written as functions applied one after the other, from right to left:
 
-**Short-Time Fourier Transform (STFT)**  
-The discrete Fourier transform maps the signal from time to linear frequency:
-$$  
-X[k] = \sum_{n=0}^{N-1} x[n],e^{-j\frac{2\pi}{N}kn},  
-\qquad k = 0,\dots,N-1  
-$$
+$$\mathbf{c} = \big(\class{m-wgt}{\mathcal{D}}\circ\class{m-res}{\log}\circ\class{m-flt}{\mathcal{H}}\circ\class{m-sig}{\lvert\mathcal{F}\rvert^2}\big)(x)$$
 
-**Power Spectrum Operator**  
-Phase information is discarded and spectral energy is retained:
-$$  
-P[k] = |X[k]|^2  
-$$
+| Symbol | Operation |
+| ------ | --------- |
+| $$\mathcal{F}$$ | Fourier transform |
+| $$\lvert\cdot\rvert^2$$ | power spectrum |
+| $$\mathcal{H}$$ | mel filterbank, a linear map $$\mathbb{R}^{N/2+1}\to\mathbb{R}^{M}$$ |
+| $$\log$$ | logarithmic compression |
+| $$\mathcal{D}$$ | discrete cosine transform |
 
-**Mel Filterbank Projection**  
-Let ({H_m[k]}_{m=1}^M) be mel-spaced triangular filters forming a non-uniform spectral partition.  
-Each filter performs a weighted inner product with the power spectrum:
+The figure below shows $$\mathcal{H}$$: each triangle is one row of this matrix, and says how much each frequency contributes to one band.
 
-$$  
-E_m = \sum_{k=0}^{N/2} P[k],H_m[k],  
-\qquad m = 1,\dots,M  
-$$
+![Mel filterbank, dark](/assets/img/graphics/post_12/dark/mfcc.webp){: .dark }
+![Mel filterbank, light](/assets/img/graphics/post_12/light/mfcc.webp){: .light }
+_Figure 3.1: The mel filterbank_
 
-This defines a mapping  
- -
-$$\mathbb{R}^{N/2+1} \rightarrow \mathbb{R}^M$$
-from linear-frequency energy to perceptual frequency energy.
+Why triangles that overlap, and not separate blocks? In voice analysis, for example when assessing how stable the formants are, a small movement of the mouth moves a spectral peak slightly. With hard blocks the peak would jump from one band to the next, and the features would jump with it. Triangles share the energy between neighbours in proportion, so the features move smoothly and stay comparable across repetitions by the same speaker.
 
-**Logarithmic Nonlinearity**  
-Dynamic range compression and loudness modeling are applied component-wise:
-$$  
-\tilde{E}_m = \log(E_m)  
-$$
-This converts multiplicative spectral variations into additive ones.
+### 4.7 Dynamic Features
 
-**Discrete Cosine Transform (Cepstral Projection)**  
-The DCT applies an orthogonal change of basis to decorrelate mel-band energies:
+MFCCs describe one frame. Speech is movement, so we also give the model how each coefficient changes, estimated by a regression over $$N$$ frames on each side of frame $$t$$:
 
-$$  
-c_i =  
-\sum_{m=1}^{M}  
-\tilde{E}_m  
-\cos!\left(  
-\frac{\pi i (m - \tfrac12)}{M}  
-\right),  
-\qquad i = 0,\dots,L-1  
-$$
+$$\Delta c_t = \frac{\sum_{n=1}^{N} n\,(c_{t+n}-c_{t-n})}{2\sum_{n=1}^{N} n^2}$$
 
-This operation maps the log-mel spectrum into the **cepstral domain**, concentrating information into low-order coefficients.
-
-#### MFCC Mapping (Operator Form)
-
-The complete MFCC extraction process can therefore be written as the composition:
-
-$$  
-\boxed{  
-\mathbf{c}
-=
-\mathcal{D}  
-\circ  
-\log  
-\circ  
-\mathcal{H}  
-\circ  
-|\mathcal{F}|  
-,(x[n])  
-}  
-$$
-where:
-
-- $\mathcal{F}$: Fourier transform
-- $|\cdot|$: magnitude-squared (power spectrum)
-- $\mathcal{H}$: mel filterbank projection
-- $\log$: logarithmic compression
-- $\mathcal{D}$: discrete cosine transform
-    
-The operator $\mathcal{H}$ in the MFCC mapping represents a linear projection from the power spectrum to mel-band energies. This operator is defined by a set of overlapping weighting functions constructed via uniform sampling in the mel domain. The figure below visualizes this projection by showing the triangular responses that constitute the mel filterbank.
-
-![Mel Scale Dark Mode](assets/img/graphics/post_12/dark/mfcc.webp){: .dark } ![Mel Scale Light Mode](assets/img/graphics/post_12/light/mfcc.webp){: .light } 
-_Figure 3.1: The Mel Scale: Modeling Human Hearing_
-
-Each triangle corresponds to one row of the operator $\mathcal{H}$ and defines how spectral energy is aggregated within a frequency band. This projection produces the log-mel energies that are subsequently decorrelated by the discrete cosine transform $\mathcal{D}$ to form MFCCs, linking the Fourier domain to the cepstral representation
-
-
-In voice analysis tasks such as **formant stability assessment** or **vocal tract configuration estimation**, small variations in articulation cause continuous shifts in spectral peaks rather than discrete changes. Hard band assignment would convert these continuous shifts into discontinuous feature variations, degrading measurement reliability. 
-
-Triangular mel filters preserve continuity by linearly sharing energy between neighboring bands, producing stable spectral descriptors under normal intra-speaker variation. This makes them suitable for voice-based analysis where consistency across repeated phonation is required.
-
+Applying the same formula to the deltas gives the delta-deltas. The standard feature vector has **39 numbers**: 13 MFCCs, 13 deltas and 13 delta-deltas.
 
 ---
 
 ## 5. Linear Prediction (LPC)
 
+Speech is usually sampled at 8 to 16 kHz. Even at 8 kHz that is 480,000 samples per minute, which is a lot to store or transmit. **LPC (Linear Predictive Coding)** replaces each frame of samples with only 10 to 20 coefficients, by using the fact that speech is predictable.
 
-Speech signals, when sampled at typical rates of 8-16 kHz, generate substantial amounts of dataapproximately 480,000 samples per minute at 8 kHz. This presents significant challenges for transmission and storage in telecommunications and audio processing systems. Linear Predictive Coding (LPC) addresses this challenge by exploiting the inherent structure and predictability of speech signals to achieve efficient parametric representations using only 10-20 coefficients per analysis frame.
+MFCCs describe the shape of the spectrum through filterbanks. LPC models how the sound is produced: the vocal tract as a filter.
 
-Unlike MFCCs which capture spectral shape through filterbanks, LPC models the speech production mechanism itself, representing the vocal tract as an all-pole filter. This approach proves particularly effective for speech coding, synthesis, and formant analysis.
-#### The Prediction Framework
+### 5.1 The Prediction Framework
 
-The fundamental observation underlying LPC is that speech exhibits strong short-term correlation consecutive samples are not independent but related through the physical constraints of vocal tract resonance. This correlation structure can be exploited for compression and analysis.
+The shape of the mouth cannot change instantly, so neighbouring samples are related. LPC predicts each sample from the $$p$$ previous ones:
 
-**The prediction model** expresses the current sample as a linear combination of $p$ previous samples: $$\hat{s}[n] = \sum_{k=1}^{p} \alpha_k \cdot s[n-k]$$The **prediction error** quantifies how well this model captures the signal: $$e[n] = s[n] - \hat{s}[n] = s[n] - \sum_{k=1}^{p} \alpha_k \cdot s[n-k]$$When prediction is accurate (small error), the signal structure is well-captured by the coefficients $\alpha_k$. These coefficients, rather than the raw samples, can then be transmitted or stored, achieving substantial data reduction.
+$$\class{m-res}{\hat{s}[n]} = \sum_{k=1}^{p}\class{m-wgt}{\alpha_k}\, \class{m-sig}{s[n-k]}$$
 
-#### The Source-Filter Model
+What the prediction misses is the **prediction error**:
 
-To understand what these prediction coefficients represent physically, we consider the source-filter theory of speech production. The vocal tract acts as a resonant cavity, filtering an excitation source (either periodic glottal pulses for voiced sounds or turbulent noise for unvoiced sounds).
+$$\class{m-src}{e[n]} = \class{m-sig}{s[n]}-\class{m-res}{\hat{s}[n]} = \class{m-sig}{s[n]}-\sum_{k=1}^{p}\class{m-wgt}{\alpha_k}\, \class{m-sig}{s[n-k]}$$
 
-LPC models this system through an all-pole transfer function: $$H(z) = \frac{G}{1 + \sum_{k=1}^{p} \alpha_k z^{-k}} = \frac{G}{A(z)}$$
-where $G$ represents the gain and $A(z)$ is the inverse filter. The poles of $H(z)$ correspond directly to the **formants** the resonant frequencies of the vocal tract that determine vowel identity and other phonetic characteristics. This physical correspondence explains why LPC proves so effective for speech: the mathematical model aligns with the underlying acoustic production mechanism.
-#### Coefficient Estimation via Error Minimization
+The error is red like the source on purpose: once the effect of the vocal tract is predicted away, what remains is close to the excitation. If the error is small, the coefficients $$\alpha_k$$ describe the signal well, and we can store them instead of the samples.
 
-Having established the prediction framework, we must determine the optimal coefficients $\alpha_k$. The standard approach minimizes the total squared prediction error over an analysis window:
-$$E = \sum_{n} e^2[n] = \sum_{n} \left(s[n] - \sum_{k=1}^{p} \alpha_k s[n-k]\right)^2$$
-Applying calculus optimization (setting partial derivatives to zero) yields the **normal equations**:
-$$\sum_{k=1}^{p} \alpha_k \phi(i,k) = \phi(i,0), \quad i = 1, \ldots, p$$
-where $\phi(i,k) = \sum_n s[n-i]s[n-k]$ represent correlation terms between time-shifted versions of the signal.
+### 5.2 The Source-Filter Model
 
-These equations, known as the **Yule-Walker equations**, form a system of $p$ linear equations in $p$ unknowns. While standard matrix inversion could solve this system, the computational cost of $O(p^3)$ operations becomes prohibitive for real-time processing, particularly when analyzing speech frame-by-frame.
+The coefficients have a physical meaning. In the source-filter theory, the vocal tract is a resonant tube that filters an excitation: regular pulses for voiced sounds, noise for unvoiced ones. LPC writes this tube as an **all-pole filter** with gain $$G$$:
 
-<iframe width="560" height="315" src="https://www.youtube.com/watch?v=1230arWETzY" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-#### Efficient Solution: Levinson-Durbin Algorithm
+$$\class{m-flt}{H(z)} = \frac{G}{1-\sum_{k=1}^{p}\class{m-wgt}{\alpha_k} z^{-k}} = \frac{G}{\class{m-flt}{A(z)}}$$
 
-The correlation matrix arising from the autocorrelation method possesses a special Toeplitz structure (constant values along diagonals). The Levinson-Durbin algorithm exploits this structure to reduce computational complexity from $O(p^3)$ to $O(p^2)$, making real-time LPC analysis feasible.
+$$A(z)$$ is the **inverse filter**: applied to speech, it gives back the error. The poles of $$H(z)$$ are the **formants**, the resonances that identify a vowel. This is why LPC works so well on speech: the model has the same structure as the thing that produced the sound.
 
-**The algorithm builds solutions recursively,** computing the optimal $i$-th order predictor from the $(i-1)$-th order solution:
+### 5.3 Coefficient Estimation via Error Minimization
 
-**Initialize:** $$E^{(0)} = R[0]$$
+We choose the $$\alpha_k$$ that make the total squared error over a frame as small as possible:
 
-**For each order $i = 1, 2, \ldots, p$:**
+$$E = \sum_n \class{m-src}{e^2[n]} = \sum_n\left(\class{m-sig}{s[n]}-\sum_{k=1}^{p}\class{m-wgt}{\alpha_k} \class{m-sig}{s[n-k]}\right)^2$$
 
-1. **Compute reflection coefficient (PARCOR):** $$k_i = \frac{R[i] - \sum_{j=1}^{i-1} \alpha_j^{(i-1)} R[i-j]}{E^{(i-1)}}$$
-2. **Update coefficients:** $$\alpha_i^{(i)} = k_i$$$\alpha_j^{(i)} = \alpha_j^{(i-1)} - k_i \cdot \alpha_{i-j}^{(i-1)}, \quad j = 1, \ldots, i-1$$
-    
-3. **Update prediction error:** $$E^{(i)} = (1 - k_i^2) E^{(i-1)}$$
+This is a least squares regression of each sample on its $$p$$ predecessors. Setting the derivatives to zero gives the **normal equations**:
 
-**Properties of note:**
+$$\sum_{k=1}^{p}\alpha_k\,\phi(i,k) = \phi(i,0),\qquad i=1,\dots,p$$
 
-- The reflection coefficients $k_i$ correspond to acoustic reflections in tube models of the vocal tract
-- When $|k_i| < 1$ for all $i$, filter stability is guaranteed (minimum phase property)
-- This condition is automatically satisfied for valid autocorrelation sequences
-- Prediction error decreases monotonically with model order
-#### Implementation Methods
+where $$\phi(i,k)=\sum_n s[n-i]\,s[n-k]$$ correlates two shifted copies of the signal. In their autocorrelation form they are called the **Yule-Walker equations**: $$p$$ linear equations with $$p$$ unknowns. Solving them directly costs $$O(p^3)$$, too slow to do for every frame in real time.
 
-Two primary approaches exist for formulating the correlation matrices, each with distinct trade-offs:
+{% include embed/youtube.html id='1230arWETzY' %}
 
-##### Autocorrelation Method
+### 5.4 Efficient Solution: Levinson-Durbin Algorithm
 
-This approach applies a window function (typically Hamming) before computing autocorrelation:
+With the autocorrelation $$R[k]$$, the matrix of the system is **Toeplitz**: it has the same value along each diagonal. The Levinson-Durbin algorithm uses this to solve it in $$O(p^2)$$. It builds the predictor of order $$i$$ from the one of order $$i-1$$.
 
-1. Window the signal: $\hat{s}[m] = s[m+n] \cdot w[m]$
-2. Compute autocorrelation: $R[k] = \sum_{m=0}^{L-1} \hat{s}[m]\hat{s}[m+k]$
-3. Solve via Levinson-Durbin
+Start with $$E^{(0)}=R[0]$$. Then, for $$i=1,\dots,p$$:
 
-| Advantages                                          | Limitations                                      |
-| --------------------------------------------------- | ------------------------------------------------ |
-| Always produces **stable (minimum-phase) filters**  | **Windowing introduces edge effects**            |
-| Efficient **($O(p^2)$)** solution (Levinson–Durbin) | Boundary prediction uses **zero-padded samples** |
-| Preserves **autocorrelation matching**              | Requires **careful window selection**            |
+**1. Reflection coefficient** (also called PARCOR), the new information brought by lag $$i$$:
 
-##### Covariance Method
+$$k_i = \frac{R[i]-\sum_{j=1}^{i-1}\alpha_j^{(i-1)}R[i-j]}{E^{(i-1)}}$$
 
-This method avoids windowing by extending the analysis region to include valid samples before the current frame:
+**2. Update the coefficients**:
 
-1. Analyze fixed interval $[0, L-1]$ without windowing
-2. Use samples from extended region $[-p, L-1]$
-3. Solve via Cholesky decomposition (matrix is symmetric but not Toeplitz)
+$$\alpha_i^{(i)}=k_i$$
 
-| Advantages                          | Limitations                        |
-| ----------------------------------- | ---------------------------------- |
-| **No windowing artifacts**          | **Stability not guaranteed**       |
-| Uses **only actual speech samples** | Higher complexity **$(O(p^3))$**   |
-| Better **spectral matching**        | More **computationally expensive** |
+$$\alpha_j^{(i)}=\alpha_j^{(i-1)}-k_i\,\alpha_{i-j}^{(i-1)},\quad j=1,\dots,i-1$$
 
+**3. Update the error**:
 
+$$E^{(i)}=(1-k_i^2)\,E^{(i-1)}$$
 
-#### Model Gain and Spectral Properties
+What this gives us:
 
-The gain parameter $G$ is determined by matching signal energy:
+- The $$k_i$$ correspond to reflections inside a tube model of the vocal tract.
+- If $$\lvert k_i\rvert<1$$ for every $$i$$, the filter is stable (minimum phase). Valid autocorrelation values guarantee it.
+- The error can only decrease as the order grows.
 
-$$G^2 = E^{(p)} = R[0] - \sum_{k=1}^{p} \alpha_k R[k]$$
+### 5.5 Implementation Methods
 
-This represents the residual energy after optimal $p$-th order prediction.
+There are two ways to build the correlations.
 
-**Spectral interpretation** provides insight into what LPC captures. The LPC spectrum is:
+The **autocorrelation method** first applies a window $$w$$ (usually Hamming) to the frame that starts at sample $$n$$, then computes the autocorrelation of its $$L$$ samples, then runs Levinson-Durbin:
 
-$$|H(e^{j\omega})|^2 = \frac{G^2}{|A(e^{j\omega})|^2} = \frac{G^2}{\left|1 + \sum_{k=1}^{p} \alpha_k e^{-j\omega k}\right|^2}$$
+$$s_w[m]=s[n+m]\,w[m]$$
 
-In frequency domain terms, minimizing prediction error is equivalent to:
+$$R[k]=\sum_{m=0}^{L-1-k}s_w[m]\,s_w[m+k]$$
 
-$$E = \frac{1}{2\pi}\int_{-\pi}^{\pi} \frac{|S(e^{j\omega})|^2}{|H(e^{j\omega})|^2} d\omega$$
+The **covariance method** uses no window. It analyses the interval $$[0,L-1]$$ and reaches back to the $$p$$ samples before it. The matrix is symmetric but not Toeplitz, so it is solved with a Cholesky decomposition.
 
-This formulation reveals a key property: **LPC weights frequencies where signal energy is concentrated more heavily.** Consequently, LPC excels at matching spectral peaks (formants) while smoothing spectral valleys. This behavior aligns naturally with perceptual importance formants carry most phonetic information, while fine spectral details matter less for intelligibility.
+| | Autocorrelation | Covariance |
+| --- | --- | --- |
+| Stability | guaranteed | not guaranteed |
+| Cost | $$O(p^2)$$ | $$O(p^3)$$ |
+| Frame edges | window distorts them | only real samples are used |
+| Fit of the spectrum | good, needs a well chosen window | better |
 
-This frequency-weighting characteristic explains why LPC proves particularly effective for speech: it automatically emphasizes the perceptually relevant features while efficiently representing less critical aspects of the spectrum.
+### 5.6 Model Gain and Spectral Properties
 
-#### Applications and Summary
+The gain matches the energy of the model to the energy left after prediction:
 
-LPC finds widespread application in telecommunications (voice codecs like G.729), speech synthesis systems, voice morphing, and clinical speech analysis. The technique's success stems from its alignment with speech production mechanisms the all-pole model captures vocal tract resonances that determine phonetic identity, while the efficient parametric representation enables substantial compression with minimal quality loss.
+$$G^2 = E^{(p)} = R[0]-\sum_{k=1}^{p}\alpha_k R[k]$$
 
-The choice of model order $p$ typically ranges from 8-16 depending on sampling rate and application requirements, balancing spectral resolution against computational cost and parameter overhead.
+The spectrum described by the model is:
+
+$$\lvert H(e^{j\omega})\rvert^2 = \frac{G^2}{\lvert A(e^{j\omega})\rvert^2} = \frac{G^2}{\left\lvert 1-\sum_{k=1}^{p}\alpha_k e^{-j\omega k}\right\rvert^2}$$
+
+Minimizing the prediction error is the same as minimizing, over all frequencies, the ratio between the real spectrum and the model:
+
+$$E = \frac{G^2}{2\pi}\int_{-\pi}^{\pi}\frac{\lvert S(e^{j\omega})\rvert^2}{\lvert H(e^{j\omega})\rvert^2}\,d\omega$$
+
+A ratio is largest where the model is below the signal at a peak, so **LPC fits the peaks (formants) closely and smooths over the valleys**. That matches hearing: formants carry most of the phonetic information.
+
+### 5.7 Applications and Summary
+
+LPC is used in telephone voice codecs such as G.729, speech synthesis, voice morphing and clinical speech analysis. It compresses strongly with little loss of quality. The order $$p$$ is usually between 8 and 16: a higher order resolves the spectrum better and costs more.
 
 ---
 
 ## 6. Fundamental Frequency (F0) Estimation
 
-So far we've focused on the vocal tract (formants, spectral envelope). But the other critical component is the **excitation source** specifically, the fundamental frequency or pitch.
+So far we described the vocal tract. The other half is the source. The **fundamental frequency** $$F_0$$ is how often the vocal cords open and close each second during voiced speech, and we hear it as pitch. It carries intonation, stress and emotion.
 
-**F0 (Fundamental Frequency)** is the rate at which the vocal cords vibrate during voiced speech it determines the perceived pitch. F0 carries prosodic information: intonation, stress, emotion. Estimating it reliably is essential for many applications.
+All methods look for the same thing, the **pitch period** $$T_0$$, the number of samples after which the signal repeats. With the sampling frequency $$f_s$$:
 
-<!-- ![Pitch Detection Dark Mode](../assets/img/graphics/post_12/dark/img11_pitch.webp){: .dark } -->
-<!-- ![Pitch Detection Light Mode](../assets/img/graphics/post_12/light/img11_pitch.webp){: .light } -->
+$$\class{m-src}{F_0} = \frac{f_s}{\class{m-src}{T_0}}$$
 
-_Figure 6.0: Pitch detection methods_
+### 6.1 Autocorrelation Method
 
-#### **Autocorrelation Method**
+A periodic signal resembles itself when delayed by one period. So we compare it with delayed copies:
 
-**Definition**
+$$\class{m-res}{R[k]} = \sum_n \class{m-sig}{x[n]}\,\class{m-sig}{x[n+k]}$$
 
-The **autocorrelation method** estimates the fundamental frequency (F₀) by measuring the similarity of the signal with delayed versions of itself. Peaks in the autocorrelation indicate repeated patterns, corresponding to the pitch period.
+The first large peak of $$R[k]$$ after $$k=0$$ is at $$k=T_0$$.
 
-**Core equation**
+- Simple, in the time domain, and good on clean voiced speech.
+- Prone to **octave errors**: finding twice or half the true pitch.
+- Noise and irregular voice blur the peak.
 
-$$R[k] = \sum_{n} x[n] \cdot x[n+k]$$
-* (x[n]) is the discrete speech signal.
-* (k) is the lag (delay) in samples.
-* (R[k]) is the autocorrelation at lag (k).
+### 6.2 Cepstral Method
 
-**Pitch calculation**
+The harmonics of the source are fast ripples in the log spectrum, so they appear as one peak in the cepstrum, at high quefrency:
 
-1. Identify the **first major peak** after ($R[0]$) → this gives the **pitch period** ($T_0$).
-2. Convert to F₀:
-$$F_0 = \frac{f_s}{T_0}$$
-where (f_s) is the sampling frequency.
+$$\class{m-res}{c[n]} = \mathcal{F}^{-1}\{\class{m-sig}{\log\lvert X(f)\rvert}\}$$
 
-**Key points**
+The position of that peak is $$T_0$$.
 
-* Time-domain method    simple and intuitive.
-* Works best for **clean, voiced speech**.
-* Peaks correspond to **repetition rate of vocal fold vibrations**.
+- Separates the source from the vocal tract.
+- Handles noise and complex speech better than plain autocorrelation.
+- Costs two transforms and a logarithm.
 
-**Remark**
+Real speech is neither perfectly periodic nor stable, so several more robust methods exist. Three common ones are RAPT, YAAPT and DIO.
 
-* Susceptible to **octave errors** (misidentifying double/half pitch).
-* Noise and aperiodic speech can **blur peaks**, reducing accuracy.
+### 6.3 RAPT (Robust Algorithm for Pitch Tracking)
 
+RAPT uses the **normalized autocorrelation**, which does not depend on how loud the signal is:
 
-### **Cepstral Method**
+$$r(\tau) = \frac{\sum_n x[n]\,x[n+\tau]}{\sqrt{\sum_n x^2[n]\,\sum_n x^2[n+\tau]}}$$
 
-**Definition**
+Its peaks give several candidates per frame. **Dynamic programming** then picks one per frame so that the pitch does not jump from frame to frame, and a correlation threshold decides whether the frame is voiced at all.
 
-The **cepstral method** estimates F₀ by transforming the speech signal to a “quefrency” domain (via logarithm of the spectrum and inverse Fourier transform). Peaks in this domain correspond to periodicity in the time signal    effectively the pitch period.
+It is stable and well understood, but octave errors appear when higher harmonics dominate or the noise is strong.
 
-**Core equations**
+### 6.4 YAAPT (Yet Another Algorithm for Pitch Tracking)
 
-1. Compute the **spectrum** of the signal: $X(f) = \mathcal{F}{x[n]}$
-2. Take the **log magnitude**: $\log|X(f)|$
-3. Apply **inverse Fourier transform** to get the **cepstrum**: $c[n] = \mathcal{F}^{-1}{\log|X(f)|}$
-4. Find **peak in cepstrum** at quefrency (T_0) → corresponds to the **pitch period**.
-5. Convert to F₀: $F_0 = \frac{f_s}{T_0}$
+YAAPT combines evidence from time and from frequency. Schematically, it picks the frequency with the best weighted score:
 
-**Key points**
+$$F_0 = \arg\max_f\big(w_t\,C_{\text{time}}(f) + w_f\,C_{\text{freq}}(f)\big)$$
 
-* Frequency-domain method (indirectly time-domain).
-* Separates **source (F₀)** from **filter (vocal tract)** effects.
-* More robust to **spectral variations and noise** than simple autocorrelation.
+It also uses spectral peaks and energy to decide voicing, and dynamic programming for continuity. It makes fewer octave errors than RAPT and costs more.
 
-**Remark**
+### 6.5 DIO (Distributed Inline-filter Operation)
 
-* Can handle **mildly noisy or complex speech** better.
-* Requires **FFT and log operation**, slightly more computationally expensive.
-* Less intuitive than autocorrelation but often more reliable in practice.
+DIO belongs to the WORLD vocoder and is built for speed. It filters the signal with several low-pass filters. In each filtered version it measures the intervals between zero crossings and peaks, which gives one candidate. It keeps the candidate whose intervals agree best with each other.
 
-In real-world speech, periodicity is neither clean nor stationary, creating ambiguity in the fundamental frequency. This has motivated multiple complementary strategies for F₀ estimation  most notably RAPT, YAAPT, and DIO  each exploiting different representations of the speech signal.
-#### **RAPT (Robust Algorithm for Pitch Tracking)**
+It detects voiced and unvoiced boundaries well and is often refined by a second algorithm, **StoneMask**. It is common in TTS (text to speech) and voice conversion.
 
-**Definition**  
-RAPT estimates the fundamental frequency (F_0) by maximizing **normalized autocorrelation** over candidate lags and enforcing **temporal continuity** via dynamic programming.
+### 6.6 Typical Ranges
 
-**Core equation (normalized autocorrelation)**  
-
-$$r(\tau) = \frac{\sum_{n} x(n),x(n+\tau)}  
-{\sqrt{\sum_{n} x^2(n)\sum_{n} x^2(n+\tau)}}$$
-
-**Key points**
-
-- Time-domain method
-- Pitch candidates selected from autocorrelation peaks
-- Dynamic programming minimizes frame-to-frame pitch jumps
-- Explicit voiced/unvoiced decision via correlation threshold
-
-**Remark**
-
-- Stable and well-understood, but **octave errors** may appear when higher harmonics dominate or SNR is low.
-    
-#### **YAAPT (Yet Another Algorithm for Pitch Tracking)**
-
-**Definition**  
-YAAPT estimates (F_0) by **combining time-domain autocorrelation with frequency-domain spectral cues**, improving robustness in noisy and expressive speech.
-
-**Core idea (multi-domain fusion)**  
-
-$$F_0 = \arg\max_f \left( w_t,C_{\text{time}}(f) + w_f,C_{\text{freq}}(f) \right)$$
-
-**Key points**
-
-- Hybrid time–frequency approach
-- Uses spectral peaks and energy-based voicing decisions
-- Strong voiced/unvoiced classification
-- Dynamic programming for pitch continuity
-
-**Remark**
-- More robust than RAPT, with **reduced octave errors**, at the cost of higher computational complexity.
-
-#### **DIO (Distributed Inline-filter Operation – WORLD)**
-
-**Definition**
-
-DIO estimates (F_0) by generating multiple candidates from **spectral envelope and zero-crossing information**, optimized for **high-speed and high-quality vocoding**.
-
-**Core idea (candidate aggregation)**  
-$$
-F_0(t) = \operatorname{median}\left\{ F_0^{(i)}(t) \right\}_{i=1}^{N}
-$$
-
-**Key points**
-
-- Frequency-domain driven
-- Multiple band-wise F0 candidates
-- Accurate voiced/unvoiced boundary detection
-- Often refined using **StoneMask**
-
-**Remark**
-
-- Very low octave error rate and excellent temporal stability; **standard in modern TTS and voice conversion**.
-
-### Typical Ranges
-
-- Male: 80-200 Hz
-- Female: 150-350 Hz
-- Child: 200-500 Hz
+| Speaker | $$F_0$$ |
+| ------- | ------- |
+| Male | 80 to 200 Hz |
+| Female | 150 to 350 Hz |
+| Child | 200 to 500 Hz |
 
 ---
 
 ## 7. Modulation and Demodulation
 
-Speech can be viewed as a slowly-varying envelope (amplitude modulation) riding on rapidly-varying carriers (formants). Extracting these modulations provides yet another perspective on the signal one that connects to neural processing of speech and alternative feature representations.
+Speech can also be seen as a slow **envelope** riding on a fast **carrier**: the envelope is how the loudness of a band changes, the carrier is the oscillation inside it. Separating the two gives another view of the signal, close to how the auditory system processes it.
 
+![AM and FM signals, dark](/assets/img/graphics/post_12/dark/amfm.webp){: .dark }
+![AM and FM signals, light](/assets/img/graphics/post_12/light/amfm.webp){: .light }
+_Figure 4.0: A signal, carried by amplitude (AM) and by frequency (FM)_
 
-<div style="text-align: center;">
-  <figure>
-    <img src="https://upload.wikimedia.org/wikipedia/commons/a/a4/Amfm3-en-de.gif
-" alt="" width="105%">
-  </figure>
-</div>
-_Figure 7.0: AM, FM, and the analytic signal_
+### 7.1 Amplitude Modulation
 
-### Amplitude Modulation
+A slow signal $$x(t)$$ multiplies a fast cosine of frequency $$f_c$$:
 
-$$y(t) = x(t) \cdot \cos(2\pi f_c t)$$
+$$\class{m-sig}{y(t)} = \class{m-res}{x(t)}\cos(2\pi f_c t)$$
 
-Envelope: $\lvert x(t) \rvert$
+The envelope of $$y$$ is $$\lvert x(t)\rvert$$.
 
-### Hilbert Transform and Analytic Signal
+### 7.2 Hilbert Transform and Analytic Signal
 
+To recover the envelope from a real signal, we first build a copy of it shifted by a quarter of a period. This is the **Hilbert transform**:
 
-<iframe width="560" height="315" src="https://www.youtube.com/watch?v=_dBNed8D3WY" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+$$\hat{x}(t) = \mathcal{H}\{x(t)\} = \frac{1}{\pi}\,\text{P.V.}\int_{-\infty}^{\infty}\frac{x(\tau)}{t-\tau}\,d\tau$$
 
+P.V. means the principal value: the integral is taken symmetrically around $$\tau=t$$, where it would otherwise blow up.
 
-$$\hat{x}(t) = \mathcal{H}\{x(t)\} = \frac{1}{\pi} \text{P.V.} \int_{-\infty}^{\infty} \frac{x(\tau)}{t-\tau} d\tau$$
+{% include embed/youtube.html id='_dBNed8D3WY' %}
 
-**Analytic signal:** $z(t) = x(t) + i\hat{x}(t)$
+The signal and its copy form the **analytic signal**, a point turning in the complex plane:
 
-**Instantaneous amplitude:** $A(t) = \lvert z(t) \rvert$
+$$\class{m-res}{z(t)} = \class{m-sig}{x(t)} + i\,\class{m-flt}{\hat{x}(t)}$$
 
-**Instantaneous frequency:** $f(t) = \frac{1}{2\pi} \frac{d\phi(t)}{dt}$
+Its length is the **instantaneous amplitude** $$A(t)=\lvert z(t)\rvert$$. The speed at which its angle $$\phi(t)$$ turns is the **instantaneous frequency**:
 
-### Applications in Speech
+$$f(t) = \frac{1}{2\pi}\frac{d\phi(t)}{dt}$$
 
-- Envelope extraction for ASR features
-- F0 estimation via instantaneous frequency
-- Modulation spectrum analysis
+### 7.3 Applications in Speech
+
+- Envelope features for ASR.
+- $$F_0$$ estimation from the instantaneous frequency.
+- Modulation spectrum analysis.
+
+---
 
 ## 8. Acoustic Model Architectures
 
-The acoustic model maps feature sequences to phoneme sequences. Two main approaches:
+We now have features for every frame. The acoustic model maps this sequence of features to a sequence of phonemes. There are two main approaches.
 
-### Hidden Markov Models (HMMs)
+### 8.1 Hidden Markov Models (HMMs) {#hidden-markov-models-hmms}
 
-An **HMM (Hidden Markov Model)** is a statistical model where the system transitions between hidden states, and each state produces observable outputs with some probability. For speech: the hidden states are phoneme sub-units, and the observations are acoustic features.
+An **HMM (Hidden Markov Model)** is a statistical model that moves between hidden states, and each state produces observable outputs with some probability. In speech, the hidden states are parts of phonemes and the observations are the acoustic features.
 
-Traditional approach modeling temporal variability:
+- Each phoneme is a sequence of states, typically 3: onset, middle, offset.
+- **Transition probabilities** model how long each state lasts.
+- **Emission probabilities** say how likely the features are in each state. A **GMM (Gaussian Mixture Model)**, a weighted sum of bell curves, provides them.
 
-- Each phoneme = sequence of HMM states (typically 3: onset, middle, offset)
-- **Emission probabilities:** GMMs (Gaussian Mixture Models) model the probability of observing features in each state. A **GMM** represents a distribution as a weighted sum of multiple Gaussian (bell-curve) distributions.
-- **Transition probabilities:** Model phoneme duration
+HMMs are interpretable and handle sequences of any length. The GMMs usually assume the features are independent, which limits what they can model.
 
-**Strengths:** Interpretable, handles variable-length sequences naturally.
+### 8.2 Deep Neural Networks (DNNs)
 
-**Weaknesses:** GMMs assume feature independence, limited modeling capacity.
+A **DNN (Deep Neural Network)** is a neural network with several hidden layers.
 
-### Deep Neural Networks (DNNs)
+| Era | Architecture | What changed |
+| --- | ------------ | ------------ |
+| 2012+ | DNN-HMM hybrid | a DNN replaces the GMM for emission probabilities |
+| 2015+ | LSTM, GRU | recurrent networks trained with the CTC (Connectionist Temporal Classification) loss |
+| 2017+ | Transformer | attention, parallel training |
+| 2020+ | Self-supervised | representations learned before any labels |
+{: .wrap }
 
-A **DNN (Deep Neural Network)** is a neural network with multiple hidden layers. Evolution of architectures:
+### 8.3 Modern Approach: Self-Supervised Speech Embeddings
 
-| Era   | Architecture    | Approach                                    |
-| ----- | --------------- | ------------------------------------------- |
-| 2012+ | DNN-HMM hybrid  | DNN replaces GMM for emission probabilities |
-| 2015+ | LSTM/GRU        | Recurrent networks with CTC loss            |
-| 2017+ | Transformer     | Attention-based, parallel training          |
-| 2020+ | Self-supervised | Pre-trained representations                 |
+MFCCs are designed by hand. Modern systems learn their representation directly from raw audio. The output is an **embedding**: a dense vector that captures phonetic, speaker and linguistic information.
 
-### Modern Approach: Self-Supervised Speech Embeddings
+| Model | How it learns |
+| ----- | ------------- |
+| **Wav2Vec 2.0** (Meta, 2020) | predicts masked parts of 60,000 hours of unlabeled speech, then is fine-tuned on a small labeled set |
+| **HuBERT** (Hidden-Unit BERT) | the same idea, with pseudo-labels from clustering done beforehand |
+| **Whisper** (OpenAI, 2022) | not self-supervised: trained on 680,000 hours of weakly labeled audio |
+{: .wrap }
 
-Traditional MFCCs are hand-crafted features. Modern systems learn representations directly from raw audio using self-supervised learning.
+Further reading: [Wav2Vec 2.0, a self-supervised learning technique](https://www.geeksforgeeks.org/nlp/wav2vec2-self-a-supervised-learning-technique-for-speech-representations/).
 
-**Wav2Vec 2.0** (Facebook/Meta, 2020): Learns speech representations by predicting masked portions of the audio. Pre-trained on 60k hours of unlabeled speech, then fine-tuned on small labeled datasets.
+> Wav2Vec 2.0 reaches strong recognition results with only 10 minutes of labeled data, where older systems needed thousands of hours.
+{: .prompt-info }
 
-https://www.geeksforgeeks.org/nlp/wav2vec2-self-a-supervised-learning-technique-for-speech-representations/
+> Whisper is useful in real applications: it is robust to accents, noise and technical language, and identifies the language by itself.
+{: .prompt-tip }
 
-> Wav2Vec 2.0 achieves strong ASR results with just 10 minutes of labeled data a massive reduction from traditional systems requiring thousands of hours.
-> {: .prompt-info }
-
-**HuBERT** (Hidden-Unit BERT): Similar approach but uses offline clustering to create pseudo-labels for masked prediction.
-
-**Whisper** (OpenAI, 2022): Trained on 680k hours of weakly-supervised data. Robust to accents, background noise, and technical language.
-
-> Whisper is particularly useful for real-world applications due to its robustness to noise and ability to handle multiple languages without explicit language identification.
-> {: .prompt-tip }
-
-These models output **embeddings** dense vector representations that capture phonetic, speaker, and linguistic information. They can replace or augment traditional MFCC pipelines:
+These embeddings can replace MFCCs or be added to them:
 
 ```
 Traditional: Audio → MFCCs → Acoustic Model → Text
 Modern:      Audio → Wav2Vec/Whisper → Fine-tuning → Text
 ```
 
-**Why embeddings work:** Self-supervised pre-training on massive unlabeled data learns universal speech representations. Fine-tuning adapts these to specific tasks with minimal labeled data.
+**Why embeddings work:** pre-training on large amounts of unlabeled audio learns general properties of speech. Fine-tuning then only has to adapt them to a task, which takes few labels.
 
-### Example: LSTM Acoustic Model
+### 8.4 Example: LSTM Acoustic Model
+
+The model below takes a sequence of 39-number frames and returns, for each frame, a probability for each of 40 English phonemes.
 
 ```python
 import tensorflow as tf
@@ -888,5 +749,7 @@ model.compile(
 model.summary()
 ```
 
-**Input:** (batch, time_steps, 39)   sequence of MFCC frames
-**Output:** (batch, time_steps, 40)   phoneme probabilities per frame
+| | Shape | Content |
+| --- | --- | --- |
+| Input | (batch, time_steps, 39) | a sequence of MFCC frames |
+| Output | (batch, time_steps, 40) | phoneme probabilities per frame |

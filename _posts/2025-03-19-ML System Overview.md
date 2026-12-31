@@ -13,7 +13,6 @@ tags:
   - Serving
   - Workflow
   - data-drift
-pin: true
 math: true
 mermaid: true
 image:
